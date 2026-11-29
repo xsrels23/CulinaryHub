@@ -1,0 +1,4 @@
+# Raw USDA download used to build foods.json (not published)
+FoodData_Central_*/
+FoodData_Central_*.zip
+.DS_Store
