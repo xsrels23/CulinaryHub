@@ -898,7 +898,11 @@ function foodSheet(q = "") {
 }
 function renderFoodResults(q) {
   const box = document.getElementById("food-results"); if (!box) return; q = q.trim().toLowerCase(); if (q.length < 2) { box.innerHTML = ""; return; }
-  const words = q.split(/\s+/); const res = localFoods().filter(f => words.every(w => f.name.toLowerCase().includes(w))).sort((a, b) => a.name.length - b.name.length).slice(0, 25);
+  const SYN = { oatmeal: "oats", hamburger: "beef, ground", ketchup: "catsup", soda: "carbonated", fries: "french fried", chips: "chips", oj: "orange juice", pb: "peanut butter" };
+  const words = q.split(/\s+/).map(w => SYN[w] || w), need = Math.max(1, Math.ceil(words.length * .6));
+  const rx = words.map(w => new RegExp("(^|[^a-z])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  const res = localFoods().map(f => { const n = f.name.toLowerCase(); const hit = rx.filter(r => r.test(n)).length; return { f, hit, first: n.startsWith(words[0]) ? 1 : 0, brand: /^[A-Z0-9'&.\- ]{4,},/.test(f.name) ? 1 : 0 }; })
+    .filter(x => x.hit >= need).sort((a, b) => b.hit - a.hit || a.brand - b.brand || b.first - a.first || a.f.name.length - b.f.name.length).slice(0, 25).map(x => x.f);
   window._foodRes = res; box.innerHTML = res.length ? res.map((f, i) => `<button class="card flat" style="justify-content:space-between;text-align:left;border-radius:var(--r-sm)" data-act="pickfood" data-i="${i}"><span>${esc(f.name)}</span><span class="small muted num">${r0(f.per100.kcal)} kcal / 100 g</span></button>`).join("") : `<p class="small muted">No match on this device. Try fewer words, or search packaged foods online.</p>`;
 }
 function portionSheet(f) {
