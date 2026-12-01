@@ -66,8 +66,8 @@ p { margin: 0; }
 .caption, .hint { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ink-muted); }
 .num, .data { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .data-m { font: 700 22px/26px var(--font-data); font-variant-numeric: tabular-nums; }
-.stack { display: grid; gap: var(--space-3); }
-.stack-lg { display: grid; gap: var(--space-6); }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.stack-lg { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
 .row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
 .spread { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .card { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-4); min-width: 0; }
@@ -89,7 +89,13 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 input[type=checkbox], input[type=radio] { width: 22px; height: 22px; min-height: 0; accent-color: var(--ember); flex-shrink: 0; }
 input[type=date] { color-scheme: inherit; }
 textarea { min-height: 96px; resize: vertical; }
-label.field { display: grid; gap: var(--space-1); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-muted); }
+label.field { display: grid; gap: var(--space-1); align-content: start; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-muted); min-width: 0; }
+.grid2 > *, .grid3 > *, .grid4 > * { min-width: 0; }
+/* iOS draws date and time fields wider than their box; keep them inside it */
+input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; }
+select { max-width: 100%; text-overflow: ellipsis; }
+main { overflow-x: clip; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--space-3); }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--space-3); }
 .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: var(--space-2); }
@@ -1037,6 +1043,12 @@ function vKitchen() {
 }
 
 /* ---------- Profile ---------- */
+function fmtTime(v) { const [h, m] = String(v).split(":").map(Number); if (isNaN(h)) return ""; return `${(h % 12) || 12}:${pad(m || 0)} ${h < 12 ? "AM" : "PM"}`; }
+function timeSel(id, name, v) {
+  const opts = []; for (let i = 0; i < 48; i++) opts.push(`${pad(Math.floor(i / 2))}:${i % 2 ? "30" : "00"}`);
+  if (v && !opts.includes(v)) opts.push(v), opts.sort();
+  return `<select id="${id}" name="${name}"><option value="">Not set</option>${opts.map(o => `<option value="${o}" ${o === v ? "selected" : ""}>${fmtTime(o)}</option>`).join("")}</select>`;
+}
 let authBusy = false, authMsg = "", authBad = false;
 function accountCard() {
   const urlForm = `<form class="row" data-form="serverurl"><input id="srv-url" name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(A.url)}" style="flex:1" aria-label="Server link"><button type="submit">Save link</button></form>`;
@@ -1081,7 +1093,7 @@ function vProfile() {
   const goalTxt = { lose: "Lose weight", maintain: "Maintain", gain: "Gain or build muscle" };
   const prof = Object.entries(tasteProfile()).sort((a, b) => b[1] - a[1]); const likes = prof.filter(p => p[1] > 0).slice(0, 4).map(p => p[0]), lessKeen = prof.filter(p => p[1] < 0).slice(-3).map(p => p[0]);
   let summary = "Fill in the intake below to build your profile summary.";
-  if (S.profile.intake) summary = `Goal: ${goalTxt[goal]}. ${x.meals || 3} meal${(x.meals || 3) > 1 ? "s" : ""}${Number(x.snacks) ? ` and ${x.snacks} snack${x.snacks > 1 ? "s" : ""}` : ""} a day${x.windowStart && x.windowEnd ? ` between ${x.windowStart} and ${x.windowEnd}` : ""}.${T.has ? ` Targets in use: ${T.kcal ? fmt(T.kcal) + " kcal" : ""}${T.p ? ", " + r0(T.p) + " g protein" : ""}.` : ""}${(x.allergies || []).length || x.allergyOther ? ` Allergies: ${[...(x.allergies || []).map(a => ALABEL[a]), x.allergyOther].filter(Boolean).join(", ")}.` : x.noAllergies ? " No known allergies." : ""}`;
+  if (S.profile.intake) summary = `Goal: ${goalTxt[goal]}. ${x.meals || 3} meal${(x.meals || 3) > 1 ? "s" : ""}${Number(x.snacks) ? ` and ${x.snacks} snack${x.snacks > 1 ? "s" : ""}` : ""} a day${x.windowStart && x.windowEnd ? ` between ${fmtTime(x.windowStart)} and ${fmtTime(x.windowEnd)}` : ""}.${T.has ? ` Targets in use: ${T.kcal ? fmt(T.kcal) + " kcal" : ""}${T.p ? ", " + r0(T.p) + " g protein" : ""}.` : ""}${(x.allergies || []).length || x.allergyOther ? ` Allergies: ${[...(x.allergies || []).map(a => ALABEL[a]), x.allergyOther].filter(Boolean).join(", ")}.` : x.noAllergies ? " No known allergies." : ""}`;
   const sel = (id, name, opts, v) => `<select id="${id}" name="${name}">${opts.map(([val, lab]) => `<option value="${val}" ${String(v) === String(val) ? "selected" : ""}>${esc(lab)}</option>`).join("")}</select>`;
   const perMeal = T.p ? T.p / ((Number(x.meals) || 3) + .5 * Number(x.snacks ?? 1)) : 0;
   const allergyAnswered = (x.allergies || []).length || x.allergyOther || x.noAllergies;
@@ -1092,14 +1104,15 @@ function vProfile() {
   <form class="stack" data-form="intake">
     <div class="grid2"><label class="field">Goal${sel("in-goal", "goal", [["lose", "Lose weight"], ["maintain", "Maintain"], ["gain", "Gain or build muscle"]], goal)}</label>
     <label class="field">Activity${sel("in-activity", "activity", [["inactive", "Inactive: mostly sitting"], ["low", "Low active: light activity most days"], ["active", "Active: regular exercise or on your feet"], ["very", "Very active: hard training or heavy work"]], x.activity || "low")}</label></div>
-    <div class="grid3"><label class="field">Age<input id="in-age" name="age" type="number" min="1" max="110" inputmode="numeric" value="${x.age ?? ""}"></label><label class="field">Height ft<input id="in-ft" name="ft" type="number" min="3" max="8" inputmode="numeric" value="${ftIn[0]}"></label><label class="field">in<input id="in-in" name="in" type="number" min="0" max="11" inputmode="numeric" value="${ftIn[1]}"></label></div>
-    <div class="grid2"><label class="field">Weight lb<input id="in-lb" name="lb" type="number" min="50" max="700" inputmode="decimal" value="${lb}"></label>
+    <div class="grid3"><label class="field">Age<input id="in-age" name="age" type="number" min="1" max="110" inputmode="numeric" placeholder="e.g. 35" value="${x.age ?? ""}"></label><label class="field">Height ft<input id="in-ft" name="ft" type="number" min="3" max="8" inputmode="numeric" placeholder="5" value="${ftIn[0]}"></label><label class="field">in<input id="in-in" name="in" type="number" min="0" max="11" inputmode="numeric" placeholder="10" value="${ftIn[1]}"></label></div>
+    <div class="grid2"><label class="field">Weight lb<input id="in-lb" name="lb" type="number" min="50" max="700" inputmode="decimal" placeholder="e.g. 180" value="${lb}"></label>
     <label class="field">Energy Equation Used${sel("in-sex", "sex", [["", "Choose…"], ["m", "Male"], ["f", "Female"]], x.sex || "")}<span class="hint">The equations were built from body data grouped by sex. Choose the one that best matches your body.</span></label></div>
     <label class="check small" id="preg-row" ${x.sex === "f" ? "" : "hidden"}><input type="checkbox" id="in-preg" name="pregnant" ${x.pregnant ? "checked" : ""}> Pregnant or breastfeeding</label>
     <label class="check small"><input type="checkbox" id="in-train" name="train" ${x.train ? "checked" : ""}> I do resistance training</label>
     <div class="grid2"><label class="field">Meals a day${sel("in-meals", "meals", [1, 2, 3, 4, 5, 6].map(n => [n, String(n)]), x.meals || 3)}<span class="hint" id="meal-rec">Recommended for your goal: ${esc(MEAL_REC[goal][1])}</span></label><label class="field">Snacks a day${sel("in-snacks", "snacks", [0, 1, 2, 3].map(n => [n, String(n)]), x.snacks ?? 1)}</label></div>
     ${perMeal > 50 ? `<p class="note">That's about ${r0(perMeal)} g of protein per eating time. Above about 40 g per sitting, an extra meal or snack can make your target easier to reach.</p>` : ""}
-    <div class="grid2"><label class="field">Eating window starts<input id="in-ws" name="windowStart" type="time" value="${esc(x.windowStart || "")}"></label><label class="field">Eating window ends<input id="in-we" name="windowEnd" type="time" value="${esc(x.windowEnd || "")}"></label></div>
+    <div class="grid2"><label class="field">First meal (optional)${timeSel("in-ws", "windowStart", x.windowStart)}</label><label class="field">Last meal (optional)${timeSel("in-we", "windowEnd", x.windowEnd)}</label></div>
+    <p class="hint" style="margin-top:-4px">Your usual eating window. Leave both as "Not set" if you don't keep one.</p>
     <label class="field">Other habits (fasting days, late snacking, training times)<input id="in-habits" name="habits" value="${esc(x.habits || "")}"></label>
     <fieldset class="stack" id="allergies" style="border:1px solid var(--line);border-radius:var(--r-sm);padding:12px"><legend class="small" style="font-weight:700;padding:0 6px">Known food allergies</legend>
       <div class="grid3">${ALLERGENS.map(([id, l]) => `<label class="check small"><input type="checkbox" name="al-${id}" id="al-${id}" ${(x.allergies || []).includes(id) ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div>
