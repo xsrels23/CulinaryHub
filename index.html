@@ -360,6 +360,20 @@ a.chip[aria-current="page"] { background: var(--ember); color: var(--on-ember); 
 .estep .data { font-size: 20px; color: var(--ember-ink); padding-top: 10px; }
 .estep textarea { min-height: 64px; }
 .irow.got .name > span > span:first-child { text-decoration: line-through; color: var(--ink-muted); }
+/* Kitchen accuracy */
+.tag.est { padding: 1px 8px; font-size: 11px; border: 1px dashed var(--ink-faint); background: transparent; }
+.linkbtn { background: none; border: 0; padding: 0; min-height: 0; font: inherit; font-weight: 500; color: var(--ink); text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.wwrow.chg { box-shadow: inset 3px 0 0 var(--ember); padding-left: var(--space-3); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.wwrow .stepper button { min-width: 40px; }
+.addbtn { width: 100%; background: transparent; border: 1.5px dashed var(--line); color: var(--ink); }
+.wwtake { justify-content: flex-start; text-align: left; color: var(--ink); padding: 0; min-height: 44px; display: block; }
+.wwtake.skip > *, .wwtake.skip { color: var(--ink-faint); text-decoration: line-through; }
+.wwtake .hint { text-decoration: none; }
+.swbtns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.swbtns button { min-height: 56px; font-size: 16px; }
+.late { color: var(--over); font-weight: 600; }
+.usesoon .irow { grid-template-columns: minmax(0, 1fr); }
+.usesoon { border-color: color-mix(in srgb, var(--fat) 55%, var(--line)); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; } }
 </style>
 </head>
@@ -386,7 +400,7 @@ const DATA = {"ingredients":{"egg":{"name":"Eggs, large","aisle":"Dairy & Eggs",
 const KEY = "culinaryhub.v1";
 const STORES0 = ["Ralphs", "Albertsons", "Walmart", "Trader Joe's", "Costco"];
 const blank = () => ({ profile: { intake: null, typed: {}, tips: true }, days: {}, notes: {}, photos: {}, saved: [], ratings: {}, userTags: {},
-  kitchen: {}, custom: {}, manual: {}, confirmed: {}, stores: [...STORES0], foodsRecent: [], foodsFav: [], tipHidden: {}, horizon: "week", adjust: {}, photoIds: {}, theme: "dark", versions: {}, xing: {}, cover: {}, taste: { quiz: null, muted: {}, resetAt: 0 } });
+  kitchen: {}, custom: {}, manual: {}, confirmed: {}, stores: [...STORES0], foodsRecent: [], foodsFav: [], tipHidden: {}, horizon: "week", adjust: {}, photoIds: {}, theme: "dark", versions: {}, xing: {}, cover: {}, taste: { quiz: null, muted: {}, resetAt: 0 }, waste: [], sweepDay: 0, microOn: true, sweepLast: "", micro: null, alwaysAsked: {} });
 let S = blank(), storageOK = true, tpStamp = 0, tpCache = null;
 try { const raw = localStorage.getItem(KEY); if (raw) { const o = JSON.parse(raw); S = Object.assign(blank(), o); S.profile = Object.assign(blank().profile, o.profile || {}); S.taste = Object.assign(blank().taste, o.taste || {}); } } catch (e) { storageOK = false; }
 function writeLocal() { tpStamp++; try { localStorage.setItem(KEY, JSON.stringify(S)); storageOK = true; } catch (e) { storageOK = false; toast("Couldn't save on this device. Storage may be full or blocked."); } }
@@ -404,10 +418,14 @@ const signedIn = () => !!(A.url && A.token);
 const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + "." + s.length; };
 const REC_MAP = { day: "days", notes: "notes", rating: "ratings", tags: "userTags", adjust: "adjust", photo: "photoIds", version: "versions" };
 function recordsOf() {
-  const o = { profile: S.profile, saved: S.saved, prefs: { horizon: S.horizon, tipHidden: S.tipHidden, theme: S.theme, cover: S.cover },
-    kitchen: { kitchen: S.kitchen, custom: S.custom, manual: S.manual, confirmed: S.confirmed, stores: S.stores },
-    foods: { recent: S.foodsRecent, fav: S.foodsFav } };
+  const o = { profile: S.profile, saved: S.saved, prefs: { horizon: S.horizon, tipHidden: S.tipHidden, theme: S.theme, cover: S.cover, sweepDay: S.sweepDay, microOn: S.microOn, sweepLast: S.sweepLast, micro: S.micro, alwaysAsked: S.alwaysAsked },
+    kitchen: { custom: S.custom, manual: S.manual, confirmed: S.confirmed, stores: S.stores, split: A.kitSplit !== false } };
+  if (A.kitSplit === false) o.kitchen.kitchen = S.kitchen;
+  else for (const [k, v] of Object.entries(S.kitchen)) (o["kit:" + kitPlace(k)] ||= {})[k] = v;
+  Object.assign(o, {
+    foods: { recent: S.foodsRecent, fav: S.foodsFav } });
   if (Object.keys(S.xing || {}).length) o.xing = S.xing;
+  if ((S.waste || []).length) o.waste = S.waste;
   const T = S.taste || {}; if (T.quiz || T.resetAt || Object.keys(T.muted || {}).length) o.taste = T;
   for (const [pre, field] of Object.entries(REC_MAP)) for (const [id, v] of Object.entries(S[field] || {})) {
     if (v == null || v === "" || (Array.isArray(v) && !v.length)) continue;
@@ -415,16 +433,19 @@ function recordsOf() {
   }
   const out = {}; for (const k in o) out[k] = JSON.stringify(o[k]); return out;
 }
+const kitPlace = k => (S.kitchen[k] && S.kitchen[k].place || (S.custom[k] && S.custom[k].place) || (k.startsWith("sp:") ? "Spices" : ING[k] ? (PLACE_OF[ING[k].aisle] || "Pantry") : "Pantry")).toLowerCase();
 function applyRecord(key, json) {
   const v = json == null ? undefined : JSON.parse(json), i = key.indexOf(":");
+  if (key.startsWith("kit:")) { const pl = key.slice(4); for (const k of Object.keys(S.kitchen)) if (kitPlace(k) === pl && !(v && k in v)) delete S.kitchen[k]; if (v) Object.assign(S.kitchen, v); return; }
   if (i > 0) { const m = S[REC_MAP[key.slice(0, i)]], id = key.slice(i + 1); if (!m) return; if (v === undefined) delete m[id]; else m[id] = v; return; }
   if (v === undefined) return;
   if (key === "profile") S.profile = Object.assign(blank().profile, v);
   else if (key === "saved") S.saved = v;
-  else if (key === "prefs") { S.horizon = v.horizon || "week"; S.tipHidden = v.tipHidden || {}; S.theme = v.theme || S.theme || "dark"; S.cover = v.cover || {}; }
+  else if (key === "prefs") { S.horizon = v.horizon || "week"; S.tipHidden = v.tipHidden || {}; S.theme = v.theme || S.theme || "dark"; S.cover = v.cover || {}; S.sweepDay = v.sweepDay ?? 0; S.microOn = v.microOn !== false; S.sweepLast = v.sweepLast || ""; S.micro = v.micro || null; S.alwaysAsked = v.alwaysAsked || {}; }
   else if (key === "xing") { S.xing = v || {}; }
   else if (key === "taste") { S.taste = Object.assign(blank().taste, v || {}); }
-  else if (key === "kitchen") { S.kitchen = v.kitchen || {}; S.custom = v.custom || {}; S.manual = v.manual || {}; S.confirmed = v.confirmed || {}; S.stores = v.stores || [...STORES0]; }
+  else if (key === "waste") { S.waste = Array.isArray(v) ? v : []; }
+  else if (key === "kitchen") { if (v.kitchen) S.kitchen = v.kitchen; S.custom = v.custom || {}; S.manual = v.manual || {}; S.confirmed = v.confirmed || {}; S.stores = v.stores || [...STORES0]; }
   else if (key === "foods") { S.foodsRecent = v.recent || []; S.foodsFav = v.fav || []; }
 }
 function markChanges() {
@@ -462,13 +483,14 @@ async function pullRecords(opts = {}) {
   }
   if (!opts.keys) A.lastPull = r.serverTime;
   if (applied.some(k => k === "xing" || k.startsWith("version:"))) refreshVersions();
+  if (applied.some(k => k.startsWith("kit:")) && A.kitSplit === false) A.kitSplit = true;
   if (applied.length) { const cur = recordsOf(); for (const k of applied) { if (k in cur) A.seen[k] = fnv(cur[k]); else delete A.seen[k]; } writeLocal(); }
   saveA(); return applied.length;
 }
 let tooBig = [];
 async function pushRecords() {
   const all = Object.keys(A.dirty); if (!all.length) return;
-  const isNew = k => k === "xing" || k === "taste" || k.startsWith("version:");
+  const isNew = k => k === "xing" || k === "taste" || k === "waste" || k.startsWith("version:") || k.startsWith("kit:");
   const cur = recordsOf(), rejected = []; tooBig = []; A.needServer = false;
   for (const keys of [all.filter(k => !isNew(k)), all.filter(isNew)]) for (let i = 0; i < keys.length; i += 100) {
     const batch = [];
@@ -479,7 +501,9 @@ async function pushRecords() {
     if (!batch.length) continue;
     let r;
     try { r = await api("push", { records: batch }); }
-    catch (e) { if (e.code === "bad_key" && batch.every(b => isNew(b.key))) { A.needServer = true; saveA(); continue; } throw e; }
+    catch (e) { if (e.code === "bad_key" && batch.every(b => isNew(b.key))) { A.needServer = true;
+      if (batch.some(b => b.key.startsWith("kit:")) && A.kitSplit !== false) { A.kitSplit = false; for (const k of Object.keys(A.seen)) if (k.startsWith("kit:")) delete A.seen[k]; for (const k of Object.keys(A.dirty)) if (k.startsWith("kit:")) delete A.dirty[k]; markChanges(); syncAgain = true; }
+      saveA(); continue; } throw e; }
     for (const b of batch) if (A.dirty[b.key] === b.updatedAt && (r.accepted.includes(b.key) || r.rejected.includes(b.key))) delete A.dirty[b.key];
     rejected.push(...r.rejected); saveA();
   }
@@ -526,7 +550,7 @@ document.addEventListener("focusout", () => setTimeout(() => { if (renderPending
 function endSession() { const url = A.url; S = blank(); try { localStorage.removeItem(KEY); } catch (e) { } A = Object.assign(A0(), { url }); saveA(); render(); toast("You were signed out on this device. Sign in again to see your data."); }
 function syncLine() {
   if (!signedIn()) return "";
-  if (!A.err && A.needServer) return "Recipe versions and your taste quiz are saved on this device. Update the server code (Apps Script) so they sync too.";
+  if (!A.err && A.needServer) return "Recipe versions, your taste quiz and kitchen details are saved on this device. Update the server code (Apps Script) so they sync too.";
   if (A.err) return A.err === "too_big" ? "One item is too large to sync. It stays on this device." : errText(A.err);
   const n = Object.keys(A.dirty).length;
   if (n) return `${n} change${n > 1 ? "s" : ""} waiting to sync.`;
@@ -583,13 +607,13 @@ function toast(msg, action) {
 const SPICES = [...new Set(RECIPES.flatMap(r => r.spices))].sort();
 const PLACE_OF = { "Produce": "Fridge", "Dairy & Eggs": "Fridge", "Meat & Seafood": "Fridge", "Frozen": "Freezer", "Grains & Bread": "Pantry", "Pantry": "Pantry", "Nuts & Seeds": "Pantry", "Deli & Prepared": "Fridge" };
 function item(key) {
-  if (ING[key]) { const i = ING[key]; return { key, name: i.name, place: PLACE_OF[i.aisle] || "Pantry", each: i.each, qtyUnit: i.each ? i.each[0] : (i.aisle === "Meat & Seafood" ? "oz" : null) }; }
+  if (ING[key]) { const i = ING[key]; return { key, name: i.name, place: (S.kitchen[key] || {}).place || PLACE_OF[i.aisle] || "Pantry", each: i.each, qtyUnit: i.each ? i.each[0] : (i.aisle === "Meat & Seafood" ? "oz" : null) }; }
   if (key.startsWith("sp:")) return { key, name: key.slice(3), place: "Spices", each: null, qtyUnit: null };
-  const c = S.custom[key]; return c ? { key, name: c.name, place: c.place, each: null, qtyUnit: null } : { key, name: key, place: "Pantry" };
+  const c = S.custom[key]; return c ? { key, name: c.name, place: (S.kitchen[key] || {}).place || c.place, each: c.each || null, qtyUnit: c.each ? c.each[0] : null } : { key, name: key, place: "Pantry" };
 }
 function allItems() { return [...Object.keys(ING).map(item), ...SPICES.map(s => item("sp:" + s)), ...Object.keys(S.custom).map(item)]; }
 const kst = key => S.kitchen[key] || {};
-function setStatus(key, st) { S.kitchen[key] = Object.assign({}, kst(key), { st }); if (st !== "have") delete S.confirmed[key]; }
+function setStatus(key, st) { if (key.startsWith("sp:") && !kst(key).st && st === "have") { S.kitchen[key] = { st, conf: todayKey(), bought: todayKey() }; return; } confirmItem(key, st); if (st !== "have") delete S.confirmed[key]; }
 
 /* ================= Allergies ================= */
 const ALLERGENS = DATA.allergens; const ALABEL = Object.fromEntries(ALLERGENS);
@@ -622,14 +646,19 @@ function entryNut(e) {
   const r = RBY[e.rid], t = zero(); if (!r) return t;
   r.items.forEach((it, i) => { const used = itemUsed(it, (e.swaps || {})[i] || 0);
     if (it.role === "core") addInto(t, itemNut(used), amtF(e, i) / r.servings); else if ((e.boosts || []).includes(i)) addInto(t, itemNut(used)); });
-  for (const k of NK) t[k] *= e.portion || 1; return t;
+  for (const k of NK) t[k] *= e.portion || 1;
+  if ((e.extras || []).length) { const per = (e.portion || 1) / (e.made || e.portion || 1); for (const x of e.extras) if (ING[x.ing]) addInto(t, itemNut(x), per); }
+  return t;
 }
 const recipeBase = r => entryNut({ rid: r.id, portion: 1, boosts: [], swaps: {} });
 /* grams of each kitchen item an entry uses */
 function entryUse(e) {
   const r = RBY[e.rid], out = {}; if (!r) return out;
+  if (e.leftover) { out[e.leftover] = e.portion || 1; return out; }
+  const batch = e.made || e.portion || 1;
+  for (const x of e.extras || []) if (x.g > 0) out[x.ing] = (out[x.ing] || 0) + x.g;
   r.items.forEach((it, i) => { const used = itemUsed(it, (e.swaps || {})[i] || 0);
-    let g = 0; if (it.role === "core") g = used.g * amtF(e, i) / r.servings * (e.portion || 1); else if ((e.boosts || []).includes(i)) g = used.g * (e.portion || 1);
+    let g = 0; if (it.role === "core") g = used.g * amtF(e, i) / r.servings * batch; else if ((e.boosts || []).includes(i)) g = used.g * (e.portion || 1);
     if (g > 0) out[used.ing] = (out[used.ing] || 0) + g; });
   r.spices.forEach(s => out["sp:" + s] = out["sp:" + s] || 0);
   return out;
@@ -761,6 +790,7 @@ function tasteProfile() {
     if (v.level === "quick") { P.timeW += Math.min(b.time, 15) * w; P.timeN += w; } if (v.level === "elevated") { P.timeW += (b.time + 15) * w; P.timeN += w; } }
   // amounts you changed while cooking
   for (const list of Object.values(S.adjust)) for (const x of list) { if (!okDate(x.d, x.t)) continue; const w = fade(x.d); if (!w) continue; P.counts.adjusts++;
+    if (x.added) { add("ing", x.ing, .5 * w); continue; }
     const a = parseQty(String(x.listed || "")), u = x.used === "none" ? { n: 0 } : parseQty(String(x.used || "")); if (!a || !u || !a.n) continue;
     const dv = u.n / a.n > 1.04 ? .5 : u.n / a.n < .96 ? -.5 : 0; if (!dv) continue; add("ing", x.ing, dv * w);
     if (HOT_INGS.test(x.name || "")) add("flavor", "Spicy", dv * .6 * w); if (SWEET_INGS.test(x.name || "")) add("flavor", "Sweet", dv * .5 * w); }
@@ -832,18 +862,23 @@ function reasonFor(r, P, m = tasteMatch(r, P), explore = false) {
 }
 /* The feed: mostly strong matches, plus new picks at a rate set by your adventurousness */
 function forYou(n = 6) { const P = tasteProfile(), pool = RECIPES.filter(r => !blocked(r) && !dislikes(r));
-  const scored = pool.map(r => { const m = tasteMatch(r, P); return { r, m, s: m.s + haveRatio(r) * .15 }; }).sort((a, b) => b.s - a.s);
+  const scored = pool.map(r => { const m = tasteMatch(r, P), us = useSoonOf(r); return { r, m, us, s: m.s + haveRatio(r) * .15 + .3 * Math.min(2, us.length) }; }).sort((a, b) => b.s - a.s);
   const nNew = Math.max(1, Math.round(n * P.mix)), top = [], fresh = [];
   const newPool = scored.filter(x => x.m.isNew && x.s > -.15 && !x.r.mine);
   for (const x of newPool) { if (fresh.length >= nNew) break; if (!fresh.some(f => cuisinesOf(f.r)[0] === cuisinesOf(x.r)[0])) fresh.push(x); }
   for (const x of scored) { if (top.length >= n - fresh.length) break; if (!fresh.includes(x) && !top.some(t => baseOf(t.r).id === baseOf(x.r).id)) top.push(x); }
-  const out = top.map(x => ({ r: x.r, why: reasonFor(x.r, P, x.m) }));
+  const out = top.map(x => ({ r: x.r, why: x.us.length ? `Uses your ${shortName(x.us[0]).toLowerCase()} before it turns` : reasonFor(x.r, P, x.m) }));
   fresh.forEach((x, i) => out.splice(Math.min(out.length, 2 + i * 3), 0, { r: x.r, why: reasonFor(x.r, P, x.m, true), fresh: true }));
+  const soon = scored.find(x => x.us.length && x.s > -.3);
+  if (soon && !out.some(o => o.r === soon.r)) out.splice(Math.min(1, out.length), 0, { r: soon.r, why: `Uses your ${shortName(soon.us[0]).toLowerCase()} before it turns` });
+  for (const o of out) { const u = useSoonOf(o.r); if (u.length) o.why = `Uses your ${shortName(u[0]).toLowerCase()} before it turns`; }
   return out.slice(0, n); }
 /* Keep 12 months of taste signals */
 function pruneOld() { const cut = addDays(todayKey(), -KEEP); let ch = false;
   for (const [rid, l] of Object.entries(S.ratings)) { const k = l.filter(x => !x.d || x.d >= cut); if (k.length !== l.length) { ch = true; if (k.length) S.ratings[rid] = k; else delete S.ratings[rid]; } }
   for (const [rid, l] of Object.entries(S.adjust)) { const k = l.filter(x => !x.d || x.d >= cut); if (k.length !== l.length) { ch = true; if (k.length) S.adjust[rid] = k; else delete S.adjust[rid]; } }
+  const w = (S.waste || []).filter(x => x.d >= cut); if (w.length !== (S.waste || []).length) { S.waste = w; ch = true; }
+  for (const k of Object.keys(S.custom || {})) if (k.startsWith("lo:") && (!S.kitchen[k] || S.kitchen[k].st === "out") && !plannedLeftover(k)) { dropLeftover(k); ch = true; }
   return ch; }
 
 /* ---------- Your taste profile (Profile page) and the taste quiz ---------- */
@@ -930,11 +965,14 @@ function amountText(key, g) { const it = item(key); if (key.startsWith("sp:") ||
   if (it.each && g / it.each[1] >= .4) { const n = Math.round(g / it.each[1] * 2) / 2; return `about ${n} ${it.each[0]}${n > 1 && !/s$/.test(it.each[0]) ? "s" : ""} · ${gtxt}`; }
   return `${gtxt} (${r1(g / 28.35)} oz)`; }
 function shopping() {
-  const { need, from } = needs(); const buy = [], confirm = [];
-  for (const [key, g] of Object.entries(need)) { const s = kst(key);
-    if (s.st === "have") { const qn = qtyNeeded(key, g); if (s.qty != null && qn != null && s.qty < qn - .05) buy.push({ key, g, short: qn - s.qty, why: `You have ${r1(s.qty)} ${item(key).qtyUnit}` }); else if (S.confirmed[key] !== weekStart(todayKey())) confirm.push({ key, g }); }
+  const { need, from } = needs(); const buy = [], confirm = [], wk = horizonDays().length / 7;
+  const keys = new Set([...Object.keys(need), ...Object.keys(S.kitchen).filter(k => kst(k).rate && kst(k).st === "have")]);
+  for (const key of keys) { if (key.startsWith("lo:")) continue; const g = need[key] || 0, s = kst(key), it = item(key);
+    if (s.st === "have") { const est = estQty(key), qn = qtyNeeded(key, g), extra = s.rate ? s.rate * wk : 0;
+      if (est != null && qn != null && est < qn + extra - .05) buy.push({ key, g, short: qn + extra - est, why: extra ? `About ${unitTxt(key, est)} left; your household also uses about ${fmtQty(s.rate)} a week without logging` : `You have about ${unitTxt(key, est)}` });
+      else if (g > 0 && confState(key) !== "confirmed") confirm.push({ key, g }); }
     else if (!s.st && key.startsWith("sp:")) { if (S.confirmed[key] !== weekStart(todayKey())) confirm.push({ key, g }); }
-    else buy.push({ key, g, why: s.st === "low" ? "Running low" : s.st === "out" ? "Out" : "Not in your kitchen list" }); }
+    else if (g > 0) buy.push({ key, g, why: s.st === "low" ? "Running low" : s.st === "out" ? "Out" : "Not in your kitchen list" }); }
   for (const key of Object.keys(S.manual)) if (!need[key]) buy.push({ key, g: 0, why: "Added by you" });
   return { buy, confirm, from };
 }
@@ -950,6 +988,280 @@ function assignStores(buy) {
 function haveRatio(r) { const core = [...new Set(r.items.filter(it => it.role === "core").map(it => it.ing))]; const have = core.filter(k => ["have", "low"].includes(kst(k).st)); return have.length / core.length; }
 function missingOf(r) { return [...new Set(r.items.filter(it => it.role === "core").map(it => it.ing))].filter(k => !["have", "low"].includes(kst(k).st)); }
 function consume(e, sign) { for (const [key, g] of Object.entries(entryUse(e))) { const s = kst(key); const qn = qtyNeeded(key, g); if (s.qty != null && qn != null) { s.qty = Math.max(0, r1(s.qty - sign * qn)); if (s.qty === 0 && sign > 0) s.st = "out"; else if (s.qty > 0 && s.st === "out") s.st = "have"; S.kitchen[key] = s; } } }
+/* ================= Kitchen accuracy: shelf life, confidence, checks, learning =================
+   What's in the kitchen is an estimate the app keeps checking, not a ledger it trusts.
+   Each item remembers when it was bought (shelf-life clock), when you last confirmed it, and whether
+   the app has done arithmetic on it since. It learns how much the household uses without logging only
+   from the gap between two counts you confirmed, and only once several of those gaps agree. */
+const USE_SOON = 2;
+/* Default shelf life in days, approximate, from USDA FoodKeeper guidance. First match wins. */
+const SHELF_RULES = [
+  [["Produce"], /spinach|lettuce|arugula|greens|kale|cilantro|parsley|basil|mint|dill|chive|scallion|green onion|herb|sprout|watercress/, 5],
+  [["Produce"], /berr|cherr|grape(?!fruit)/, 4],
+  [["Produce"], /avocado|banana|peach|plum|mango|pineapple|papaya|kiwi/, 4],
+  [["Produce"], /mushroom|broccoli|cauliflower|asparagus|corn|green bean|zucchini|squash/, 5],
+  [["Produce"], /tomato|cucumber|pepper|jalape|eggplant|radish/, 7],
+  [["Produce"], /apple|pear|lemon|lime|orange|grapefruit|clementine/, 21],
+  [["Produce"], /carrot|celery|cabbage|beet/, 21],
+  [["Produce"], /onion|garlic|potato|ginger|plantain|shallot/, 21],
+  [["Dairy & Eggs"], /\begg/, 28],
+  [["Dairy & Eggs"], /buttermilk|milk|kefir/, 7],
+  [["Dairy & Eggs"], /yogurt|labneh/, 14],
+  [["Dairy & Eggs"], /butter|ghee/, 60],
+  [["Dairy & Eggs"], /cream cheese|cottage|ricotta|feta|mozzarella|goat|burrata|halloumi|paneer/, 7],
+  [["Dairy & Eggs"], /cheddar|parmesan|gouda|swiss|manchego|cheese/, 28],
+  [["Dairy & Eggs"], /cream|half/, 10],
+  [["Meat & Seafood"], /ground/, 2],
+  [["Meat & Seafood"], /bacon|sausage|salami|chorizo|prosciutto|ham|pepperoni|deli|jerky/, 7],
+  [["Meat & Seafood"], /cooked|rotisserie|canned|tuna, light|in water/, 4],
+  [["Meat & Seafood"], /chicken|turkey|fish|salmon|tuna|shrimp|cod|tilapia|scallop|crab/, 2],
+  [["Meat & Seafood"], /beef|steak|pork|lamb/, 4],
+  [["Deli & Prepared"], /hummus|tzatziki|salsa|guacamole/, 7],
+  [["Grains & Bread"], /bread|bagel|pita|tortilla|muffin|bun|naan|toast|roll|english/, 7],
+  [["Grains & Bread"], /cooked/, 4],
+];
+const SHELF_AISLE = { Produce: 7, "Dairy & Eggs": 10, "Meat & Seafood": 3, "Deli & Prepared": 7, "Grains & Bread": 365, Pantry: 365, "Nuts & Seeds": 180, Frozen: 240 };
+const placeOf = key => item(key).place;
+function shelfDefault(key) {
+  if (key.startsWith("sp:")) return null;
+  const place = placeOf(key);
+  if (key.startsWith("lo:")) return place === "Freezer" ? 60 : 4;
+  const a = ING[key]?.aisle || "";
+  if (place === "Freezer") return a === "Frozen" ? 240 : 90;
+  const n = item(key).name.toLowerCase();
+  for (const [aisles, re, d] of SHELF_RULES) if (aisles.includes(a) && re.test(n)) return d;
+  return SHELF_AISLE[a] || (place === "Fridge" ? 7 : 180);
+}
+const shelfOf = key => kst(key).shelf || shelfDefault(key);
+const daysBetween = (a, b) => Math.round((dateOf(b) - dateOf(a)) / DAY);
+function daysLeft(key) { const s = kst(key), sh = shelfOf(key); if (!s.bought || !sh || !["have", "low"].includes(s.st)) return null; return sh + (s.extra || 0) - daysBetween(s.bought, todayKey()); }
+const leftTxt = n => n < 0 ? `past its date by ${-n} day${n === -1 ? "" : "s"}` : n === 0 ? "use today" : n === 1 ? "1 day left" : `${n} days left`;
+function useSoon() { return Object.keys(S.kitchen).map(key => ({ key, left: daysLeft(key) })).filter(x => x.left != null && x.left <= USE_SOON).sort((a, z) => a.left - z.left); }
+const shortName = key => item(key).name.split(",")[0].replace(/^Leftover /, "leftover ");
+function useSoonOf(r) { const set = new Set(useSoon().filter(x => x.left >= 0).map(x => x.key)); return [...new Set(r.items.filter(it => it.role === "core").map(it => it.ing))].filter(k => set.has(k)); }
+/* Confidence: confirmed = checked in the last 7 days with no arithmetic since; check = past its date, unchecked 14+ days, or often wrong */
+const confAge = s => s.conf ? daysBetween(s.conf, todayKey()) : Infinity;
+function confState(key) { const s = kst(key); if (!["have", "low"].includes(s.st)) return null;
+  const left = daysLeft(key), age = confAge(s);
+  if ((left != null && left < 0) || age > 14 || ((s.wrong || 0) >= 2 && age > 3)) return "check";
+  if (age <= 7 && !s.est) return "confirmed";
+  return "estimated"; }
+const confTag = key => { const st = confState(key), s = kst(key); if (!st) return "";
+  return st === "confirmed" ? `<span class="caption">checked ${esc(fmtDow(s.conf))}</span>` : st === "estimated" ? `<span class="tag est" title="Estimated from what you logged">est.</span>` : `<span class="pill warn">Check</span>`; };
+/* Counted items: the estimate subtracts the household's unlogged use once it has been learned */
+function estQty(key) { const s = kst(key); if (s.qty == null) return null; const from = s.rd || s.cd, w = s.rate && from ? Math.max(0, daysBetween(from, todayKey())) / 7 : 0; return Math.max(0, r1(s.qty - (s.rate || 0) * w)); }
+const unitTxt = (key, n) => { const u = item(key).qtyUnit || ""; return `${fmtQty(n)} ${u}${n !== 1 && u && !/s$/.test(u) && u !== "oz" ? "s" : ""}`; };
+const fmtQty = n => Number.isInteger(n) ? String(n) : fracTxt(n);
+/* Learning: only from the gap between two confirmed counts; a rate is used once 3 recent gaps agree */
+function learnFrom(s, qty, t) {
+  if (s.cq != null && s.cd) { const days = daysBetween(s.cd, t);
+    if (days >= 3) { const gap = s.cq + (s.add || 0) - (s.use || 0) - qty; s.rates = [...(s.rates || []), r1(gap / days * 7)].slice(-6); s.rate = agreedRate(s.rates); } }
+  s.cq = qty; s.cd = t; s.add = 0; s.use = 0; }
+function agreedRate(rs) { if (rs.length < 3) return undefined; const last = rs.slice(-3); if (last.some(x => x <= 0)) return undefined;
+  const m = [...last].sort((a, z) => a - z)[1]; return m >= .5 && (Math.max(...last) - Math.min(...last)) / m <= .6 ? r1(m) : undefined; }
+/* A check you made (sweep, daily check, "Yes, still have it", a count you typed) */
+function confirmItem(key, st, qty) {
+  const s = { ...kst(key) }, it = item(key), t = todayKey(), est = estQty(key), was = s.st;
+  if (st === "out" && it.qtyUnit && s.qty != null) qty = 0;
+  const wrong = (["have", "low"].includes(was) && st === "out" && (est == null || est >= 1)) || (qty != null && est != null && Math.abs(qty - est) >= Math.max(1, est * .25));
+  s.wrong = wrong ? (s.wrong || 0) + 1 : Math.max(0, (s.wrong || 0) - 1);
+  if (qty != null && it.qtyUnit) { learnFrom(s, qty, t); s.qty = qty; s.rd = t; }
+  if (!["have", "low"].includes(was) && st !== "out") { s.bought = t; s.extra = 0; }
+  s.st = st; s.conf = t; s.est = false; S.kitchen[key] = s; }
+/* What a meal or a grab takes from the kitchen: { key: grams } (servings for leftovers) */
+/* Returns the units actually taken per item, so undoing puts back exactly that */
+function applyTake(take, sign = 1, units) { const done = {};
+  for (const [key, g] of Object.entries(take || {})) { if (!(g > 0)) continue; const s = { ...kst(key) }; if (!s.st) continue;
+    let qn = units && units[key] != null ? units[key] : qtyNeeded(key, g);
+    if (qn != null && s.qty != null) { if (sign > 0) qn = Math.min(qn, s.qty); s.qty = Math.max(0, r1(s.qty - sign * qn)); s.use = r1((s.use || 0) + sign * qn); done[key] = r1(qn); if (s.qty === 0 && sign > 0) s.st = "out"; else if (s.qty > 0 && s.st === "out") s.st = "have"; }
+    if (sign > 0) s.est = true;
+    S.kitchen[key] = s; }
+  return done; }
+const takeFrom = (e, take) => { e.took = take; e.tookN = applyTake(take); };
+const untake = e => { if (e.took) applyTake(e.took, -1, e.tookN); delete e.took; delete e.tookN; };
+const trackedTake = take => Object.fromEntries(Object.entries(take).filter(([k, g]) => g > 0 && ["have", "low"].includes(kst(k).st)));
+function logWaste(key) { (S.waste ||= []).push({ d: todayKey(), key, name: item(key).name }); }
+function tossItem(key) { logWaste(key); confirmItem(key, "out"); if (key.startsWith("lo:")) dropLeftover(key); }
+function dropLeftover(key) { delete S.custom[key]; delete S.kitchen[key]; }
+/* Which items to ask about: likeliest to be wrong first */
+function checkRank(key, needSet) { const s = kst(key), left = daysLeft(key), age = confAge(s); let sc = 0;
+  if (left != null && left <= USE_SOON) sc += 100 - left * 5;
+  if (needSet.has(key)) sc += 50;
+  sc += (s.wrong || 0) * 15;
+  if (age >= 14) sc += 20 + Math.min(age, 60) / 3;
+  if (s.est) sc += 10;
+  const sh = shelfOf(key); if (sh && sh <= 14) sc += 8;
+  if (s.rate) sc += 5;
+  if (age < 2) sc -= 80;
+  return sc; }
+function checkQueue(n, skip = []) { const needSet = new Set(Object.keys(needs().need));
+  return Object.keys(S.kitchen).filter(k => ["have", "low"].includes(kst(k).st) && !skip.includes(k) && (ING[k] || S.custom[k] || k.startsWith("sp:")))
+    .map(key => ({ key, sc: checkRank(key, needSet) })).filter(x => x.sc > 0).sort((a, z) => z.sc - a.sc).slice(0, n).map(x => x.key); }
+const sweepDay = () => S.sweepDay ?? 0;
+const DOW = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+function sweepDue() { const t = todayKey(), dow = dateOf(t).getDay(), last = addDays(t, -((dow - sweepDay() + 7) % 7)); return !S.sweepLast || S.sweepLast < last; }
+function itemHint(key) { const s = kst(key), left = daysLeft(key), est = estQty(key), parts = [];
+  if (est != null && (s.est || s.rate)) parts.push(`about ${unitTxt(key, est)}`);
+  if (left != null) parts.push(leftTxt(left));
+  if (s.rate) parts.push(`household uses ~${fmtQty(s.rate)}/wk unlogged`);
+  return parts.join(" · "); }
+
+/* ---------- Leftovers: a kitchen item you can plan like a recipe ---------- */
+function makeLeftover(e, servings, fromKey) { const r = RBY[e.rid]; if (!r || !(servings > 0)) return null;
+  const id = "lo:" + Date.now().toString(36) + Math.floor(Math.random() * 36).toString(36);
+  S.custom[id] = { name: `Leftover ${r.title}`, place: "Fridge", each: ["serving", 1], lo: { rid: e.rid, amounts: e.amounts || null, extras: e.extras || [], made: e.made || null, swaps: e.swaps || {} }, from: fromKey };
+  S.kitchen[id] = { st: "have", qty: servings, bought: todayKey(), conf: todayKey() }; return id; }
+const leftoverEntry = (key, portion) => { const lo = S.custom[key].lo; const e = { rid: lo.rid, portion, boosts: [], swaps: { ...(lo.swaps || {}) }, eaten: false, leftover: key }; if (lo.amounts) e.amounts = { ...lo.amounts }; if ((lo.extras || []).length) { e.extras = JSON.parse(JSON.stringify(lo.extras)); e.made = lo.made; } return e; };
+function leftoversOpen() { return Object.keys(S.custom).filter(k => k.startsWith("lo:") && ["have", "low"].includes(kst(k).st) && RBY[S.custom[k].lo?.rid] && (daysLeft(k) ?? 0) >= 0); }
+function plannedLeftover(key) { let n = 0; for (const d of Object.values(S.days)) for (const l of Object.values(d.slots)) for (const e of l) if (e.leftover === key && !e.eaten) n += e.portion || 1; return n; }
+
+/* ---------- What went in: the sheet after you cook ---------- */
+let ww = null;
+const wwEntry = () => ww && entryAt(ww.ref.k, ww.ref.slot, ww.ref.i);
+function wwCand() { const e = wwEntry(), f = Object.fromEntries(Object.entries(ww.f).filter(([, v]) => v !== 1)), c = { ...e, portion: ww.ate, amounts: f, extras: ww.extras };
+  if (!Object.keys(f).length) delete c.amounts; if (ww.made !== ww.ate || ww.extras.length) c.made = ww.made; else delete c.made; return c; }
+const wwChanged = () => Object.values(ww.f).some(v => v !== 1) || ww.extras.length > 0;
+function wwOpen(ref, opts = {}) { const e = entryAt(ref.k, ref.slot, ref.i); if (!e) return;
+  if (e.leftover) { closeSheet(); return; }
+  ww = { ref, rid: e.rid, made: e.made || e.portion || 1, ate: e.portion || 1, f: { ...(e.amounts || {}) }, extras: JSON.parse(JSON.stringify(e.extras || [])), skip: {}, gone: {}, keepLeft: true, ask: false, fromTick: !!opts.fromTick, rate: !!opts.rate, saved: false };
+  wwSheet(); }
+function lastChangesFor(rid, ref) { let best = null;
+  for (const [k, d] of Object.entries(S.days)) for (const [slot, l] of Object.entries(d.slots)) l.forEach((e, i) => { if (e.rid !== rid || !e.eaten || (k === ref.k && slot === ref.slot && i === ref.i)) return;
+    if (!(e.amounts && Object.values(e.amounts).some(v => v !== 1)) && !(e.extras || []).length) return; if (!best || k > best.k) best = { k, e }; });
+  return best; }
+function wwSheet() { const e = wwEntry(), r = RBY[ww.rid]; if (!e || !r) return;
+  const cand = wwCand(), n = entryNut(cand), base = entryNut({ ...e, portion: ww.ate, amounts: undefined, extras: [], made: undefined }), mult = ww.made / r.servings;
+  const dk = r0(n.kcal - base.kcal), dp = r1(n.p - base.p), last = lastChangesFor(ww.rid, ww.ref);
+  let rows = "";
+  r.items.forEach((it, j) => { if (it.role !== "core") return; const used = itemUsed(it, (e.swaps || {})[j] || 0), f = ww.f[j] ?? 1, nm = ING[used.ing].name;
+    rows += `<div class="irow wwrow ${f !== 1 ? "chg" : ""}"><span class="name"><b>${esc(nm)}</b><br><span class="hint">${f === 0 ? `Left out · listed ${esc(scaleAmt(used.amt, mult))}` : `${esc(scaleAmt(used.amt, f * mult))}${f !== 1 ? ` · listed ${esc(scaleAmt(used.amt, mult))}` : ""}`}</span></span>
+      <span class="row" style="flex-wrap:nowrap">${f === 0 ? "" : `<span class="stepper"><button data-act="wwstep" data-j="${j}" data-d="-1" aria-label="Less ${esc(nm)}">−</button><button data-act="wwstep" data-j="${j}" data-d="1" aria-label="More ${esc(nm)}">+</button></span>`}<button class="chip" data-act="wwout" data-j="${j}" aria-pressed="${f === 0}">Left out</button></span></div>`; });
+  const extras = ww.extras.map((x, i) => `<div class="irow wwrow chg"><span class="name"><b>${esc(ING[x.ing]?.name || x.ing)}</b> <span class="pill under">Added</span><br><span class="hint">${esc(x.amt)} · ${r0(x.g)} g</span></span><button class="ghost x" data-act="wwxdel" data-i="${i}" aria-label="Remove ${esc(ING[x.ing]?.name || "")}">✕</button></div>`).join("");
+  const take = e.eaten ? trackedTake(entryUse(cand)) : {}, tk = Object.keys(take);
+  const left = Math.max(0, ww.made - ww.ate);
+  const foot = ww.ask ? `<div class="suggest"><p class="small"><b>Keep these changes for…</b></p><div class="row"><button class="primary" data-act="wwsave" data-v="meal">This meal only</button><button data-act="wwsave" data-v="version">${r.mine ? "Update my version" : "Make it my version"}</button><button class="ghost" data-act="wwask" data-v="0">Back</button></div><p class="caption">${r.mine ? "Your version is updated with these amounts and additions." : "Your version keeps the original recipe as it is."} Either way, the change is added to the recipe's amount log.</p></div>`
+    : `<div class="row"><button class="primary" data-act="${wwChanged() ? "wwask" : "wwsave"}" data-v="${wwChanged() ? "1" : "meal"}" id="ww-save">Save</button>${ww.rate ? `<span class="caption">Next: rate it</span>` : ""}</div>`;
+  openSheet(`<div class="spread"><h2>What went in</h2><button class="ghost" data-act="close">Close</button></div>
+    <p class="small muted">${esc(r.title)}${ww.rate ? " · step 1 of 2" : ""}. Change anything you did differently; the macros and your kitchen follow.</p>
+    <div class="grid2"><div class="field"><span>Servings made</span><span class="stepper"><button data-act="wwmade" data-d="-1" aria-label="Fewer servings made">−</button><span>${fmtPortion(ww.made).replace(/ servings?/, "")}</span><button data-act="wwmade" data-d="1" aria-label="More servings made">+</button></span></div>
+      <div class="field"><span>Servings you ate</span><span class="stepper"><button data-act="wwate" data-d="-1" aria-label="Fewer servings eaten">−</button><span>${fmtPortion(ww.ate).replace(/ servings?/, "")}</span><button data-act="wwate" data-d="1" aria-label="More servings eaten">+</button></span></div></div>
+    <div><div class="macros num"><div class="macro"><b>${fmt(n.kcal)}</b><span><i style="background:var(--ember)"></i>kcal</span></div><div class="macro"><b>${r1(n.p)}</b><span><i style="background:var(--protein)"></i>g protein</span></div><div class="macro"><b>${r1(n.f)}</b><span><i style="background:var(--fat)"></i>g fat</span></div><div class="macro"><b>${r1(n.c)}</b><span><i style="background:var(--carbs)"></i>g carbs</span></div></div>
+      <p class="caption" id="ww-diff">${wwChanged() ? `${dk >= 0 ? "+" : ""}${dk} kcal · ${dp >= 0 ? "+" : ""}${dp} g protein vs. the recipe as written` : "As written"} · for what you ate</p></div>
+    ${last ? `<div><button class="chip" data-act="wwlast">Same as last time (${esc(fmtDay(last.k))})</button></div>` : ""}
+    <div><p class="eyebrow">Listed ingredients</p>${rows}</div>
+    <div class="stack">${extras}<button class="addbtn" data-act="wwadd">+ Add something</button></div>
+    ${e.eaten && tk.length ? `<div class="stack"><p class="eyebrow">From your kitchen</p><p class="caption">Tap a line to skip it (bought just for this meal, or not from your kitchen). "Used it up" marks it out.</p>${tk.map(key => `<div class="irow"><button class="ghost name wwtake ${ww.skip[key] ? "skip" : ""}" data-act="wwskip" data-key="${esc(key)}" aria-pressed="${!ww.skip[key]}">${esc(item(key).name)}<br><span class="hint">${ww.skip[key] ? "Skipped" : esc(amountText(key, take[key]))}</span></button><button class="chip" data-act="wwgone" data-key="${esc(key)}" aria-pressed="${!!ww.gone[key]}">Used it up</button></div>`).join("")}</div>` : ""}
+    ${e.eaten && left > 0 ? `<label class="toggle-row"><span>Save ${fmtPortion(left)} to the fridge as leftovers</span><input type="checkbox" data-act="wwleft" ${ww.keepLeft ? "checked" : ""}></label>` : ""}
+    ${foot}`);
+}
+function wwApplyChanges(e, mode) { const r = RBY[ww.rid], c = wwCand(), mult = ww.made / r.servings;
+  logAmounts(r, ww.f, e.swaps, mult);
+  for (const x of ww.extras) if (!(e.extras || []).some(y => y.ing === x.ing && y.g === x.g)) (S.adjust[r.id] ||= []).push({ d: todayKey(), t: Date.now(), ing: x.ing, name: ING[x.ing]?.name || x.ing, listed: "none", used: x.amt, why: "Added while cooking", added: true });
+  e.portion = c.portion; if (c.amounts) e.amounts = c.amounts; else delete e.amounts; if (ww.extras.length) e.extras = ww.extras; else delete e.extras; if (c.made) e.made = c.made; else delete e.made;
+  if (mode === "version") { const vid = versionFromAmounts(r, ww.f, e.swaps, ww.extras, ww.made); e.rid = vid; delete e.amounts; delete e.extras; ww.rid = vid; return vid; }
+  return null; }
+function wwSave(mode) { const e = wwEntry(); if (!e) return; const r0rid = ww.rid;
+  if (e.took) untake(e); else if (e.consumed) consume(e, -1); delete e.consumed;
+  if (e.lo && S.kitchen[e.lo] && !plannedLeftover(e.lo)) dropLeftover(e.lo); delete e.lo;
+  const vid = wwApplyChanges(e, mode);
+  if (e.eaten) { const take = trackedTake(entryUse(e)); for (const k of Object.keys(ww.skip)) delete take[k]; takeFrom(e, take);
+    for (const k of Object.keys(ww.gone)) confirmItem(k, "out");
+    const left = (e.made || e.portion) - e.portion; if (left > 0 && ww.keepLeft) e.lo = makeLeftover(e, left, ww.ref.k); }
+  ww.saved = true; const rate = ww.rate, rid = e.rid; save();
+  const tip = alwaysAdds(r0rid);
+  ww = null; overlay.innerHTML = ""; render();
+  if (rate) { rateState = null; rateSheet(rid); }
+  if (tip) toast(`You always add ${tip.name.toLowerCase().split(",")[0]} to this. Add it to your version?`, { label: "Add it", fn: () => { addToVersion(tip.rid, tip.x); } });
+  else if (vid) toast(`Saved as your version: ${RBY[vid].title}`, { label: "View", fn: () => { location.hash = "#recipe-" + vid; } });
+  else if (!rate) toast(e.eaten ? "Saved. Your kitchen is updated." : "Saved for this meal"); }
+/* If the meal was ticked but the sheet closed without saving, the kitchen still takes the recipe as written */
+function wwDefault() { const e = wwEntry(); if (!e || !e.eaten || e.took) return; takeFrom(e, trackedTake(entryUse(e))); save(); }
+function alwaysAdds(rid) { const r = RBY[rid]; if (!r || r.mine) return null; const counts = {}, eg = {};
+  for (const d of Object.values(S.days)) for (const l of Object.values(d.slots)) for (const e of l) if (e.rid === rid && e.eaten) for (const x of e.extras || []) { counts[x.ing] = (counts[x.ing] || 0) + 1; eg[x.ing] = x; }
+  const hit = Object.keys(counts).find(k => counts[k] >= 3 && !(S.alwaysAsked || {})[rid + "|" + k]); if (!hit) return null;
+  (S.alwaysAsked ||= {})[rid + "|" + hit] = todayKey(); return { rid, x: eg[hit], name: ING[hit]?.name || hit }; }
+function addToVersion(rid, x) { const r = RBY[rid], vid = versionFromAmounts(r, {}, {}, [x], r.servings); save(); render(); toast(`Added to ${RBY[vid].title}`, { label: "View", fn: () => { location.hash = "#recipe-" + vid; } }); }
+/* "I made this" from a recipe page or the end of Cook mode: today's meal if planned, else added to today */
+function madeThis(rid) { let ref = todayEntryFor(rid);
+  if (!ref) { const r = RBY[rid], slots = slotsFor(), d = day(todayKey()), cat = SLOT_CAT[r.category];
+    const s = slots.find(s => s.cat === cat && !(d.slots[s.id] || []).length) || slots.find(s => s.cat === cat) || slots[0];
+    (d.slots[s.id] ||= []).push({ rid, portion: 1, boosts: [], swaps: {}, eaten: false }); ref = { k: todayKey(), slot: s.id, i: d.slots[s.id].length - 1 }; }
+  const e = entryAt(ref.k, ref.slot, ref.i); if (!e.eaten) { e.eaten = true; save(); }
+  wwOpen(ref, { fromTick: true, rate: true }); }
+function wwQuickPicks(f) { const u = f.units && f.units[0]; return [["a pinch", .5], ["a splash", 15], ["1 tbsp", 15], ["1/4 cup", 60], ["1/2 cup", 120], ...(u ? [[`1 ${u[0]}`, u[1]], [`2 ${u[0]}`, u[1] * 2]] : [["30 g", 30], ["100 g", 100]])]; }
+
+/* ---------- Kitchen sweep (weekly) and daily check ---------- */
+let sweep = null;
+function sweepStart() { sweep = { q: checkQueue(15), i: 0, n: 0 }; if (!sweep.q.length) { S.sweepLast = todayKey(); save(); render(); toast("Everything was checked recently. Nothing to sweep."); return; } sweepSheet(); }
+function sweepSheet() { const key = sweep.q[sweep.i];
+  if (!key) { S.sweepLast = todayKey(); save(); sweep = null; overlay.innerHTML = ""; render(); toast("Kitchen checked. Your shopping list is updated."); return; }
+  const it = item(key), est = estQty(key), s = kst(key), counted = !!it.qtyUnit && !key.startsWith("sp:");
+  openSheet(`<div class="spread"><h2>Kitchen sweep</h2><button class="ghost" data-act="sweepstop">Done for now</button></div>
+    <div class="quizdots" aria-label="Item ${sweep.i + 1} of ${sweep.q.length}">${sweep.q.map((_, i) => `<i class="${i <= sweep.i ? "on" : ""}"></i>`).join("")}</div>
+    <div class="stack"><p class="eyebrow">${esc(it.place)} · ${sweep.i + 1} of ${sweep.q.length}</p><h2>${esc(it.name)}</h2><p class="small muted">${esc([itemHint(key), s.conf ? `last checked ${fmtDay(s.conf)}` : "not checked yet"].filter(Boolean).join(" · "))}</p>
+    ${counted ? `<label class="field">How many ${esc(it.qtyUnit)}${/s$/.test(it.qtyUnit) || it.qtyUnit === "oz" ? "" : "s"}?<input id="sw-qty" type="number" min="0" step="0.5" inputmode="decimal" value="${est ?? ""}" placeholder="Count, or skip"></label>` : ""}</div>
+    <div class="swbtns"><button class="primary" data-act="sw" data-v="have">${counted ? "That many" : "Plenty"}</button><button data-act="sw" data-v="low">Low</button><button data-act="sw" data-v="out">Out</button><button class="danger" data-act="sw" data-v="tossed">Tossed</button></div>
+    <div><button class="ghost small" data-act="sw" data-v="skip">Skip this one</button></div>`); }
+function sweepAnswer(v) { const key = sweep.q[sweep.i], q = document.getElementById("sw-qty"), qty = q && q.value !== "" ? Number(q.value) : null;
+  if (v === "tossed") tossItem(key); else if (v !== "skip") confirmItem(key, v, v === "out" ? 0 : (qty != null && qty >= 0 ? qty : null));
+  if (v !== "skip") sweep.n++; sweep.i++; save(); sweepSheet(); }
+let microFew = null;
+function microQueue() { if (S.microOn === false) return []; const t = todayKey(), m = S.micro && S.micro.d === t ? S.micro : { d: t, done: [] }; if (m.done.length >= 3) return [];
+  return checkQueue(3 - m.done.length, m.done); }
+function microAnswer(key, st, qty) { const t = todayKey(); if (!S.micro || S.micro.d !== t) S.micro = { d: t, done: [] }; S.micro.done.push(key);
+  if (st) confirmItem(key, st, qty); microFew = null; save(); render(); }
+function kitchenTodayCards() {
+  let h = ""; const us = useSoon().slice(0, 4);
+  if (sweepDue()) h += `<section class="card stack"><div class="spread"><h2>Kitchen sweep</h2><span class="caption">${dateOf(todayKey()).getDay() === sweepDay() ? "Today" : `Due since ${DOW[sweepDay()]}`}</span></div><p class="small">About a minute: confirm the items your kitchen list is least sure of, so the shopping list is right.</p><div><button class="primary" data-act="sweep">Start the sweep</button></div></section>`;
+  else { const q = microQueue(); if (q.length) { const key = q[0], it = item(key), est = estQty(key), counted = !!it.qtyUnit && est != null && est > 0, m = S.micro && S.micro.d === todayKey() ? S.micro.done.length : 0;
+    h += `<section class="card stack" id="micro"><div class="spread"><p class="eyebrow">Quick kitchen check · ${m + 1} of 3</p><button class="ghost small" data-act="microskip" data-key="${esc(key)}">Not now</button></div>
+      <p><b>${counted ? `About ${esc(unitTxt(key, est))} of ${esc(shortName(key).toLowerCase())} left?` : `Still have ${esc(shortName(key).toLowerCase())}?`}</b></p>
+      ${microFew === key ? `<form class="row" data-form="microfew" data-key="${esc(key)}"><input id="mc-qty" type="number" min="0" step="0.5" inputmode="decimal" style="width:110px" aria-label="How many ${esc(it.qtyUnit)}" required><span class="small muted">${esc(it.qtyUnit)}</span><button class="primary" type="submit">Save</button></form>`
+        : `<div class="row"><button class="chip" data-act="micro" data-key="${esc(key)}" data-v="have">Yes</button>${counted ? `<button class="chip" data-act="microfew" data-key="${esc(key)}">Fewer</button>` : `<button class="chip" data-act="micro" data-key="${esc(key)}" data-v="low">Low</button>`}<button class="chip" data-act="micro" data-key="${esc(key)}" data-v="out">Out</button></div>`}</section>`; } }
+  if (us.length) h += `<section class="card stack"><div class="spread"><h2>Use soon</h2><a class="small" href="#kitchen">Kitchen</a></div>${us.map(x => `<div class="spread"><span>${esc(item(x.key).name)}</span><span class="caption ${x.left < 0 ? "late" : ""}">${esc(leftTxt(x.left))}</span></div>`).join("")}</section>`;
+  return h; }
+function useSoonCard() { const us = useSoon(); if (!us.length) return "";
+  return `<section class="card stack usesoon"><div class="spread"><h2>Use soon</h2><button class="ghost small" data-act="suggest">Recipes that use them</button></div>
+    ${us.map(x => `<div class="irow"><span class="name">${esc(item(x.key).name)}<br><span class="hint ${x.left < 0 ? "late" : ""}">${esc(leftTxt(x.left))}</span></span>${x.left < 0
+      ? `<span class="row"><button class="chip" data-act="stillgood" data-key="${esc(x.key)}">Still good</button><button class="chip" data-act="usedup" data-key="${esc(x.key)}">Used it up</button><button class="chip danger" data-act="tossed" data-key="${esc(x.key)}">Tossed</button></span>`
+      : x.key.startsWith("lo:") ? `<button class="chip" data-act="eatlo" data-key="${esc(x.key)}">Plan it</button>` : ""}</div>`).join("")}</section>`; }
+function wasteNote() { const cut = addDays(todayKey(), -30), n = {}; for (const w of S.waste || []) if (w.d >= cut) n[w.name] = (n[w.name] || 0) + 1;
+  const top = Object.entries(n).sort((a, z) => z[1] - a[1]); if (!top.length) return "";
+  const [name, c] = top[0]; const total = Object.values(n).reduce((a, b) => a + b, 0);
+  return `<section class="card flat stack"><p class="eyebrow">Last 30 days</p><p class="small">${c >= 2 ? `<b>${esc(name.split(",")[0])} went bad ${c} times.</b> Buy a smaller amount, or plan it in the first half of the week.` : `${total} item${total > 1 ? "s" : ""} tossed: ${esc(top.map(t => t[0].split(",")[0]).join(", "))}.`}</p></section>`; }
+
+/* ---------- Item details, Grabbed something, taking Quick add from the kitchen ---------- */
+function itemSheet(key) { const it = item(key), s = kst(key), d = shelfDefault(key), left = daysLeft(key), st = confState(key);
+  const canMove = ["Fridge", "Freezer"].includes(it.place) && !key.startsWith("sp:");
+  openSheet(`<div class="spread"><h2>${esc(it.name)}</h2><button class="ghost" data-act="close">Done</button></div>
+    <dl class="sources"><dt>Where</dt><dd>${esc(it.place)}</dd><dt>Status</dt><dd>${esc(s.st === "have" ? "Have" : s.st === "low" ? "Low" : s.st === "out" ? "Out" : "Not tracked")}${st ? ` · ${st === "confirmed" ? "confirmed" : st === "estimated" ? "estimated since your last check" : "needs a check"}` : ""}</dd>
+    ${s.bought ? `<dt>Bought</dt><dd>${esc(fmtDay(s.bought))}${left != null ? ` · ${esc(leftTxt(left))}` : ""}</dd>` : ""}${s.conf ? `<dt>Last checked</dt><dd>${esc(fmtDay(s.conf))}</dd>` : ""}
+    ${estQty(key) != null ? `<dt>Estimate</dt><dd>${esc(unitTxt(key, estQty(key)))}</dd>` : ""}
+    <dt>Household use</dt><dd>${s.rate ? `About ${esc(unitTxt(key, s.rate))} a week more than gets logged. Learned from ${s.rates.length} of your counts.` : (s.rates || []).length ? `Still learning (${s.rates.length} count${s.rates.length > 1 ? "s" : ""} so far; it waits until 3 agree).` : "Learned from counts you confirm a few days apart."}</dd></dl>
+    ${d ? `<form class="row" data-form="shelf" data-key="${esc(key)}"><label class="field" style="flex:1">Keeps for (days)<input id="shelf-days" type="number" min="1" max="999" inputmode="numeric" value="${s.shelf || ""}" placeholder="${d} (default)"></label><button type="submit">Save</button></form><p class="caption">Defaults are approximate, based on USDA FoodKeeper guidance. Your number applies every time you buy it.</p>` : ""}
+    ${canMove ? `<div><button data-act="move" data-key="${esc(key)}">${it.place === "Fridge" ? "Moved it to the freezer" : "Moved it to the fridge"}</button></div>` : ""}`); }
+let grab = null;
+function grabSheet(q = "") { grab = null;
+  openSheet(`<div class="spread"><h2>Grabbed something</h2><button class="ghost" data-act="close">Close</button></div><p class="small muted">Eaten straight from the kitchen? Pick it. It comes off your kitchen list and its macros go on today's log.</p>
+    <input id="gq" type="search" data-act="gq" placeholder="Search what you have" value="${esc(q)}" aria-label="Search what you have"><div id="grab-list" class="stack"></div>`); renderGrab(q); }
+function renderGrab(q) { const box = document.getElementById("grab-list"); if (!box) return; q = q.trim().toLowerCase();
+  const list = Object.keys(S.kitchen).filter(k => ["have", "low"].includes(kst(k).st) && !k.startsWith("sp:") && (ING[k] || S.custom[k]?.lo) && (!q || item(k).name.toLowerCase().includes(q))).sort((a, z) => (z.startsWith("lo:") - a.startsWith("lo:")) || item(a).name.localeCompare(item(z).name)).slice(0, 40);
+  box.innerHTML = list.length ? list.map(k => `<button class="foodrow" data-act="grabpick" data-key="${esc(k)}"><span>${esc(item(k).name)}<br><span class="caption">${esc(item(k).place)}${estQty(k) != null ? " · about " + esc(unitTxt(k, estQty(k))) : ""}</span></span><span class="kc">›</span></button>`).join("") : `<p class="small muted">Nothing you have matches. Mark items as Have in Your kitchen first.</p>`; }
+function grabAmountSheet(key) { const it = item(key), lo = key.startsWith("lo:"), f = lo ? null : ING[key], units = lo ? [["serving", 1]] : f.each ? [[f.each[0], f.each[1]]] : [];
+  grab = { key, units };
+  openSheet(`<div class="spread"><h2>${esc(it.name)}</h2><button class="ghost" data-act="close">Close</button></div>
+    <div class="grid2"><label class="field">How much<input id="gr-q" type="number" min="0" step="0.25" inputmode="decimal" value="${units.length ? 1 : 30}"></label><label class="field">Unit<select id="gr-u">${units.map((u, i) => `<option value="${i}">${esc(u[0])}${lo ? "" : ` (${r0(u[1])} g)`}</option>`).join("")}${lo ? "" : `<option value="-1" ${units.length ? "" : "selected"}>grams</option><option value="-2">ounces</option>`}</select></label></div>
+    <div><button class="primary" data-act="grabdo">Log it</button></div>`); }
+function grabDo() { const { key, units } = grab, q = Number(document.getElementById("gr-q").value) || 0, u = Number(document.getElementById("gr-u").value); if (!(q > 0)) { toast("Enter an amount"); return; }
+  const lo = key.startsWith("lo:"); let n, take, label;
+  if (lo) { const e = leftoverEntry(key, q); n = entryNut(e); take = { [key]: q }; label = `${item(key).name} (${fmtPortion(q)})`; }
+  else { const g = u === -1 ? q : u === -2 ? q * 28.35 : q * units[u][1]; n = itemNut({ ing: key, g }); take = { [key]: g }; label = `${item(key).name.split(",")[0]} (${u >= 0 ? `${q} × ${units[u][0]}` : u === -2 ? `${q} oz` : `${r0(q)} g`})`; }
+  const takeN = applyTake(take); day(todayKey()).quick.push({ name: label, ...n, src: "kitchen", take, takeN }); save(); closeSheet(); render(); toast("Logged and taken from your kitchen"); }
+function kitchenMatch(f) { const fn = f.name.toLowerCase(), first = fn.split(",")[0].trim();
+  for (const k of Object.keys(S.kitchen)) { if (!ING[k] || !["have", "low"].includes(kst(k).st)) continue; const nm = ING[k].name.toLowerCase(), nf = nm.split(",")[0].trim();
+    if (nm === fn || nf === first || (nf.length >= 4 && first.startsWith(nf)) || (first.length >= 4 && nf.startsWith(first))) return k; }
+  return null; }
+
 
 /* ================= Tips and starting-point explanations ================= */
 const SP = {
@@ -1104,6 +1416,7 @@ function vToday() {
   if (d.fasting) h += `<div class="card stack"><div class="spread"><h2>Fasting day</h2><label class="check small"><input type="checkbox" data-act="fasting" checked> Fasting day</label></div><p class="muted">Left out of weekly averages. The dash is paused.</p></div>`;
   else h += heroHTML("hero", T, dayTotals(k), { eyebrow: isToday ? "Today’s fuel" : k < todayKey() ? "Fuel · looking back" : "Fuel · planned ahead", label: heroLabel(k), planned: isToday ? "Planned today" : "Planned",
     foot: `<div class="dash-foot"><span class="row">${T.has && Object.values(T.src).includes("rec") ? spBtn("targets", "Recommended targets") : T.has ? "" : `<a href="#profile" style="color:#FF9A5C">Set your targets</a>`}</span><label class="check small"><input type="checkbox" data-act="fasting"> Fasting day</label></div>` });
+  if (isToday) h += kitchenTodayCards();
   h += `<div class="meals">`;
   for (const s of slotsFor()) {
     const list = d.slots[s.id] || [], b = slotBudget(k, s.id);
@@ -1120,10 +1433,10 @@ function entryCard(k, slotId, e, i) {
   const sug = !peekDay(k).fasting && !e.eaten ? suggestFor(k, slotId, e) : null; const hits = recipeHits(r, e.swaps || {});
   let h = `<div class="entry ${e.eaten ? "eaten" : ""}"><div class="spread"><h3><a href="#recipe-${r.id}">${esc(r.title)}</a></h3><label class="check small"><input type="checkbox" data-act="eaten" data-slot="${slotId}" data-i="${i}" ${e.eaten ? "checked" : ""}> Ate it</label></div>
     ${hits.hit.length ? `<span class="allergy">Contains ${esc(hits.hit.join(", "))}</span>` : ""}
-    <div class="spread"><span class="caption">${r.mine ? `<span class="minebadge sm">Your version · ${esc(LEVELS[r.level])}</span> ` : ""}${fmtPortion(e.portion || 1)}${(e.boosts || []).length ? ` · ${e.boosts.length} boost${e.boosts.length > 1 ? "s" : ""}` : ""}${e.amounts && Object.values(e.amounts).some(v => v !== 1) ? ` · <span style="color:var(--ember-ink)">your amounts</span>` : ""}</span>${spBtn("recipe", "Estimate")}</div>${mvals(n)}`;
+    <div class="spread"><span class="caption">${r.mine ? `<span class="minebadge sm">Your version · ${esc(LEVELS[r.level])}</span> ` : ""}${e.leftover ? `<span class="pill">Leftovers</span> ` : ""}${fmtPortion(e.portion || 1)}${e.made && e.made !== e.portion ? ` of ${e.made} made` : ""}${(e.extras || []).length ? ` · <span style="color:var(--ember-ink)">${e.extras.length} added</span>` : ""}${(e.boosts || []).length ? ` · ${e.boosts.length} boost${e.boosts.length > 1 ? "s" : ""}` : ""}${e.amounts && Object.values(e.amounts).some(v => v !== 1) ? ` · <span style="color:var(--ember-ink)">your amounts</span>` : ""}</span>${spBtn("recipe", "Estimate")}</div>${mvals(n)}`;
   if (sug) { if (sug.fits) h += `<div class="suggest fits"><p class="small"><b>Fits this meal.</b> Within about 10% of the budget with enough protein.</p></div>`;
     else if (sug.best && !sug.same) h += `<div class="suggest"><p class="small"><b>${sug.best.f.fits ? "To fit this meal" : "Closest fit"}:</b> ${esc(describeChange(r, e, sug.best.cand))}. That's ${r0(sug.best.n.kcal)} kcal and ${r1(sug.best.n.p)} g protein against about ${r0(sug.b.kcal)} kcal and ${r0(sug.b.p)} g.</p>${sug.best.f.fits ? "" : `<p class="small muted">Nothing here gets within 10%. The difference carries over to the rest of the day.</p>`}<div class="row"><button class="primary" data-act="apply" data-slot="${slotId}" data-i="${i}" data-c='${esc(JSON.stringify({ portion: sug.best.cand.portion, boosts: sug.best.cand.boosts }))}'>Apply</button>${spBtn("suggestion")}</div></div>`; }
-  h += `<div class="row"><button class="chip" data-act="edit" data-id="${id}" aria-expanded="${!!open}">${open ? "Done" : "Adjust"}</button><button class="chip" data-act="amounts" data-rid="${r.id}" data-k="${k}" data-slot="${slotId}" data-i="${i}">Amounts used</button><button class="chip ghost" data-act="del" data-day="${k}" data-slot="${slotId}" data-i="${i}">Remove</button>${e.eaten ? `<button class="chip ghost" data-act="rate" data-rid="${r.id}">Rate</button>` : ""}</div>`;
+  h += `<div class="row"><button class="chip" data-act="edit" data-id="${id}" aria-expanded="${!!open}">${open ? "Done" : "Adjust"}</button>${e.leftover ? "" : `<button class="chip" data-act="ww" data-k="${k}" data-slot="${slotId}" data-i="${i}">What went in</button>`}<button class="chip ghost" data-act="del" data-day="${k}" data-slot="${slotId}" data-i="${i}">Remove</button>${e.eaten ? `<button class="chip ghost" data-act="rate" data-rid="${r.id}">Rate</button>` : ""}</div>`;
   if (open) {
     h += `<div class="stack"><div class="row"><span class="small muted">Servings</span><span class="stepper"><button data-act="portion" data-slot="${slotId}" data-i="${i}" data-d="-1" aria-label="Fewer servings">−</button><span>${e.portion || 1}</span><button data-act="portion" data-slot="${slotId}" data-i="${i}" data-d="1" aria-label="More servings">+</button></span></div>`;
     r.items.forEach((it, j) => { if (it.role !== "boost") return; const used = itemUsed(it, (e.swaps || {})[j] || 0), bn = itemNut(used), bh = hits.boost[j];
@@ -1136,8 +1449,8 @@ function entryCard(k, slotId, e, i) {
 }
 function quickAddCard(k) {
   const d = peekDay(k); let h = `<section class="card stack"><div class="spread"><h2>Log something else</h2>${spBtn("food", "Estimate")}</div><p class="small muted">Search a food and pick how much. No numbers to look up.</p>`;
-  d.quick.forEach((q, i) => { h += `<div class="spread"><span>${esc(q.name)}</span><span class="row num small">${r0(q.kcal)} kcal · ${r1(q.p)} g P <button class="ghost" data-act="qdel" data-i="${i}" aria-label="Remove ${esc(q.name)}">Remove</button></span></div>`; });
-  h += `<div class="row"><button class="primary" data-act="foodsearch">Search foods</button><button data-act="barcode">Scan or type a barcode</button></div>`;
+  d.quick.forEach((q, i) => { h += `<div class="spread"><span>${esc(q.name)}${q.take ? ' <span class="caption">· from your kitchen</span>' : ""}</span><span class="row num small">${r0(q.kcal)} kcal · ${r1(q.p)} g P <button class="ghost" data-act="qdel" data-i="${i}" aria-label="Remove ${esc(q.name)}">Remove</button></span></div>`; });
+  h += `<div class="row"><button class="primary" data-act="foodsearch">Search foods</button><button data-act="barcode">Scan or type a barcode</button><button data-act="grab">Grabbed from the kitchen</button></div>`;
   const quick = [...S.foodsFav.map(f => ({ ...f, fav: true })), ...S.foodsRecent.filter(r => !S.foodsFav.some(f => f.name === r.name))].slice(0, 8);
   if (quick.length) h += `<div class="stack"><p class="eyebrow">Favorites and recent</p><div class="row">${quick.map((f, i) => `<button class="chip" data-act="relog" data-i="${i}">${f.fav ? "★ " : ""}${esc(f.name)}</button>`).join("")}</div></div>`;
   return h + `</section>`;
@@ -1192,11 +1505,14 @@ function fillWeek() {
   const days = weekDays(planWeek).filter(k => k >= todayKey()), slots = slotsFor(), prof = tasteProfile(); const before = JSON.stringify(S.days); let added = 0, skipped = 0;
   const count = {}; for (const k of weekDays(planWeek)) for (const l of Object.values(peekDay(k).slots)) for (const e of l) count[e.rid] = (count[e.rid] || 0) + 1;
   let prev = null;
+  const los = leftoversOpen().map(key => ({ key, n: Math.floor(estQty(key) ?? kst(key).qty ?? 1) - plannedLeftover(key), last: addDays(todayKey(), daysLeft(key) ?? 0) })).filter(x => x.n >= 1);
   for (const k of days) for (const s of slots) { if ((peekDay(k).slots[s.id] || []).length) continue;
+    const lo = s.cat === "Entrees" && los.find(x => x.n >= 1 && k <= x.last && SLOT_CAT[RBY[S.custom[x.key].lo.rid].category] === "Entrees");
+    if (lo) { (day(k).slots[s.id] ||= []).push(leftoverEntry(lo.key, 1)); lo.n--; added++; continue; }
     const pool = RECIPES.filter(r => (s.cat === "Snacks" ? ["Snacks", "Smoothies"].includes(r.category) : r.category === s.cat) && !blocked(r) && !dislikes(r) && (count[r.id] || 0) < 2 && r.id !== prev);
     if (!pool.length) { skipped++; continue; }
     const b = slotBudget(k, s.id);
-    const scored = pool.map(r => { let fit = 0; if (b) { const n = recipeBase(r); fit = -Math.abs(n.kcal - b.kcal) / b.kcal; } const m = tasteMatch(r, prof); return { r, s: m.s + fit + haveRatio(r) * .6 + (m.isNew ? (prof.mix - .2) * 1.5 : 0) + Math.random() * (.2 + prof.mix) }; }).sort((a, z) => z.s - a.s);
+    const scored = pool.map(r => { let fit = 0; if (b) { const n = recipeBase(r); fit = -Math.abs(n.kcal - b.kcal) / b.kcal; } const m = tasteMatch(r, prof); return { r, s: m.s + fit + haveRatio(r) * .6 + .5 * Math.min(2, useSoonOf(r).length) + (m.isNew ? (prof.mix - .2) * 1.5 : 0) + Math.random() * (.2 + prof.mix) }; }).sort((a, z) => z.s - a.s);
     const r = scored[0].r; let portion = 1; if (b) { let bestErr = 1e9; for (const p of PORTIONS.slice(0, 6)) { const n = entryNut({ rid: r.id, portion: p, boosts: [], swaps: {} }); const err = Math.abs(n.kcal - b.kcal); if (err < bestErr) { bestErr = err; portion = p; } } }
     (day(k).slots[s.id] ||= []).push({ rid: r.id, portion, boosts: [], swaps: {}, eaten: false }); count[r.id] = (count[r.id] || 0) + 1; prev = r.id; added++; }
   save(); render(); lastFill = before;
@@ -1251,7 +1567,7 @@ function vRecipe() {
     <p class="muted">${esc(r.cuisine)} · ${r.time} min as written · makes ${r.servings} serving${r.servings > 1 ? "s" : ""}</p>
     <p class="small">${av != null ? `<span class="stars">${starsTxt(av)}</span> You: ${r1(av)} from ${rc} rating${rc > 1 ? "s" : ""} · ` : ""}${communityOf(r.id) ? communityTxt(r.id, true) + " · " : ""}<button class="ghost small" data-act="rate" data-rid="${r.id}">${av != null ? "Rate again" : "Rate this recipe"}</button></p>
     <div class="row">${recipeTags(r).map(t => `<span class="tag ${(S.userTags[r.id] || []).includes(t) ? "mine" : ""}">${esc(t)}</span>`).join("")}</div>
-    <div class="row"><button class="primary" data-act="add" data-rid="${r.id}">Add to plan</button><button data-act="cook" data-rid="${r.id}">Cook mode</button>${r.mine ? `<a class="btn" href="#edit-${r.id}">Edit my version</a>` : `<button data-act="save" data-rid="${r.id}" aria-pressed="${S.saved.includes(r.id)}">${S.saved.includes(r.id) ? "Saved" : "Save"}</button><a class="btn" href="#edit-${r.id}">Make my version</a>`}</div>
+    <div class="row"><button class="primary" data-act="add" data-rid="${r.id}">Add to plan</button><button data-act="cook" data-rid="${r.id}">Cook mode</button><button data-act="madethis" data-rid="${r.id}">I made this</button>${r.mine ? `<a class="btn" href="#edit-${r.id}">Edit my version</a>` : `<button data-act="save" data-rid="${r.id}" aria-pressed="${S.saved.includes(r.id)}">${S.saved.includes(r.id) ? "Saved" : "Save"}</button><a class="btn" href="#edit-${r.id}">Make my version</a>`}</div>
     ${versionBar(r)}</div></div></div>
     <section class="card stack"><div class="spread"><h2>${st.portion === 1 ? "Per serving" : `For ${st.portion} servings`}</h2>${spBtn("recipe", "Estimate")}</div>
       <div class="row"><span class="small muted">Servings to make</span><span class="stepper"><button data-act="dportion" data-d="-1" aria-label="Fewer servings">−</button><span>${st.portion}</span><button data-act="dportion" data-d="1" aria-label="More servings">+</button></span></div>
@@ -1269,7 +1585,7 @@ function vRecipe() {
   const seen = new Set(); for (const it of r.items) { const x = ING[it.ing]; if (x.note && !seen.has(x.name)) { seen.add(x.name); h += `<p class="note">* ${esc(x.name)}: ${esc(x.note)}</p>`; } }
   h += `</section><section class="card stack"><h2>Steps</h2><ol class="steps">${r.steps.map((s, i) => { const kd = r.stepKinds[i]; const mark = Math.abs(f - 1) > 1e-6 ? (kd === "b" && tm.batches > 1 ? `<span class="stepkind">${tm.batches} batches</span>` : kd === "v" && f > 1 ? `<span class="stepkind">check doneness</span>` : "") : ""; return `<li>${esc(s)}${mark}</li>`; }).join("")}</ol></section>
     <section class="card stack"><h2>Your notes</h2><label class="field">Tweaks, timings, what you'd change next time<textarea id="note-${r.id}" data-act="note" data-rid="${r.id}">${esc(S.notes[r.id] || "")}</textarea></label><p class="small muted">Saved as you type.</p>
-      <div class="stack"><h3>Amounts you changed</h3><p class="small muted">When you use a different amount than listed, log it here. These records are kept so this recipe can later be tuned to the way you cook.</p><div><button data-act="amounts" data-rid="${r.id}">Log the amounts I used</button></div>
+      <div class="stack"><h3>Amounts you changed</h3><p class="small muted">When you use a different amount than listed, log it here. These records are kept so this recipe can later be tuned to the way you cook.</p><div><button data-act="madethis" data-rid="${r.id}">I made this: log what went in</button></div>
       ${(S.adjust[r.id] || []).map((a, i) => `<div class="irow"><span class="name small"><b>${esc(a.name)}</b>: listed ${esc(a.listed)}, I used <b>${esc(a.used)}</b><br><span class="hint">${esc(fmtDay(a.d))}${a.why ? " · " + esc(a.why) : ""}</span></span><button class="ghost small" data-act="adjdel" data-rid="${r.id}" data-i="${i}" aria-label="Remove this change">✕</button></div>`).join("") || `<p class="small muted">No changes logged yet.</p>`}
       <form class="stack" data-form="adjust" data-rid="${r.id}"><div class="grid2"><label class="field">Ingredient<select id="adj-ing" name="j">${r.items.map((it, j) => `<option value="${j}">${esc(ING[it.ing].name)}${it.role === "boost" ? " (boost)" : ""}</option>`).join("")}</select></label><label class="field">What I used<input id="adj-used" name="used" required placeholder="e.g. 2 eggs, 1/4 cup"></label></div>
       <label class="field">Why (optional)<input id="adj-why" name="why" placeholder="e.g. too heavy, ran out, wanted more protein"></label><div><button type="submit">Log change</button></div></form></div></section></div>`;
@@ -1344,22 +1660,24 @@ function deleteVersion(id) { const v = S.versions[id]; if (!v) return;
   delete S.versions[id]; S.saved = S.saved.filter(x => x !== id); refreshVersions(); save(); }
 
 /* Add an ingredient to a version: the master list plus the USDA food list */
-let ingPick = null;
-function ingSheet(q = "") {
-  openSheet(`<div class="spread"><h2>Add an ingredient</h2><button class="ghost" data-act="close">Close</button></div><input id="iq" type="search" data-act="iq" placeholder="e.g. smoked paprika, gruyere, brown butter" value="${esc(q)}" aria-label="Search ingredients"><div id="ing-results" class="stack"></div>`);
+let ingPick = null, ingMode = "edit";
+function ingKeyOf(f) { let key = f.key; if (!key) { key = "x:" + f.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40); S.xing[key] = { name: f.name, per100: f.per100, each: f.units[0] ? [f.units[0][0], f.units[0][1]] : null, aisle: "Pantry" }; registerXing(); } return key; }
+function ingSheet(q = "", mode = "edit") { ingMode = mode;
+  openSheet(`<div class="spread"><h2>${mode === "ww" ? "Add what went in" : "Add an ingredient"}</h2><button class="ghost" data-act="${mode === "ww" ? "wwback" : "close"}">${mode === "ww" ? "Back" : "Close"}</button></div><input id="iq" type="search" data-act="iq" placeholder="e.g. smoked paprika, gruyere, brown butter" value="${esc(q)}" aria-label="Search ingredients"><div id="ing-results" class="stack"></div>`);
   renderIngResults(q);
 }
 function renderIngResults(q) { const box = document.getElementById("ing-results"); if (!box) return; q = q.trim().toLowerCase(); if (q.length < 2) { box.innerHTML = `<p class="caption">Type at least 2 letters. Your kitchen's ingredients come first, then about 7,800 USDA foods.</p>`; return; }
   const words = q.split(/\s+/), hit = n => words.every(w => n.toLowerCase().includes(w));
-  const mine = Object.entries(ING).filter(([, i]) => hit(i.name)).slice(0, 8).map(([k, i]) => ({ key: k, name: i.name, per100: i.per100, units: i.each ? [[i.each[0], i.each[1]]] : [] }));
+  const mine = Object.entries(ING).filter(([, i]) => hit(i.name)).sort((a, z) => ingMode === "ww" ? (["have", "low"].includes(kst(z[0]).st) - ["have", "low"].includes(kst(a[0]).st)) : 0).slice(0, 8).map(([k, i]) => ({ key: k, name: i.name, per100: i.per100, units: i.each ? [[i.each[0], i.each[1]]] : [] }));
   const usda = (FOODS || []).filter(f => hit(f.name)).sort((a, z) => a.name.length - z.name.length).slice(0, 20).map(f => ({ key: null, name: f.name, per100: f.per100, units: f.units }));
   window._ingRes = [...mine, ...usda];
-  box.innerHTML = window._ingRes.length ? window._ingRes.map((f, i) => `<button class="foodrow" data-act="ingpick" data-i="${i}"><span>${esc(f.name)}<br><span class="caption">${f.key ? "In your hub" : "USDA FoodData Central"}</span></span><span class="kc">${r0(f.per100.kcal)} <small>kcal/100 g</small></span></button>`).join("") : `<p class="caption">No match. Try fewer or simpler words.</p>`; }
-function ingAmountSheet(f) { ingPick = { f, unit: f.units.length ? 0 : -1, qty: f.units.length ? 1 : 30 };
-  openSheet(`<div class="spread"><h2>${esc(f.name)}</h2><button class="ghost" data-act="close">Close</button></div>
+  box.innerHTML = window._ingRes.length ? window._ingRes.map((f, i) => `<button class="foodrow" data-act="ingpick" data-i="${i}"><span>${esc(f.name)}<br><span class="caption">${f.key ? (["have", "low"].includes(kst(f.key).st) ? "In your kitchen" : "In your hub") : "USDA FoodData Central"}</span></span><span class="kc">${r0(f.per100.kcal)} <small>kcal/100 g</small></span></button>`).join("") : `<p class="caption">No match. Try fewer or simpler words.</p>`; }
+function ingAmountSheet(f) { ingPick = { f, unit: f.units.length ? 0 : -1, qty: f.units.length ? 1 : 30, ww: ingMode === "ww" };
+  openSheet(`<div class="spread"><h2>${esc(f.name)}</h2><button class="ghost" data-act="${ingPick.ww ? "wwback" : "close"}">${ingPick.ww ? "Back" : "Close"}</button></div>
+    ${ingPick.ww ? `<div class="stack"><p class="eyebrow">Quick picks (approximate)</p><div class="row">${wwQuickPicks(f).map(([l, g]) => `<button class="chip" data-act="wwpick" data-l="${esc(l)}" data-g="${g}">${esc(l)}</button>`).join("")}</div><p class="caption">Or type an amount for the whole pan or pot:</p></div>` : ""}
     <div class="grid2"><label class="field">How much (whole recipe)<input id="ia-q" type="number" min="0" step="0.25" inputmode="decimal" value="${ingPick.qty}"></label><label class="field">Unit<select id="ia-u">${f.units.map((u, i) => `<option value="${i}">${esc(u[0])} (${r0(u[1])} g)</option>`).join("")}<option value="-1" ${f.units.length ? "" : "selected"}>grams</option><option value="-2">ounces</option></select></label></div>
-    <label class="check small"><input type="checkbox" id="ia-boost"> Optional boost (switched on per meal)</label>
-    <div><button class="primary" data-act="ingadd">Add to my version</button></div>`); }
+    ${ingPick.ww ? "" : `<label class="check small"><input type="checkbox" id="ia-boost"> Optional boost (switched on per meal)</label>`}
+    <div><button class="primary" data-act="ingadd">${ingPick.ww ? "Add to this meal" : "Add to my version"}</button></div>`); }
 
 /* Amounts used while cooking: one meal, or saved as your version */
 let amtState = null;
@@ -1386,9 +1704,11 @@ function logAmounts(r, f, swaps, mult) { const keyId = r.id; let n = 0;
   r.items.forEach((it, j) => { const x = f[j]; if (x == null || x === 1 || it.role !== "core") return; const used = itemUsed(it, (swaps || {})[j] || 0);
     (S.adjust[keyId] ||= []).push({ d: todayKey(), t: Date.now(), ing: used.ing, name: ING[used.ing].name, listed: scaleAmt(used.amt, mult), used: x === 0 ? "none" : scaleAmt(used.amt, x * mult), why: "While cooking" }); n++; });
   return n; }
-function versionFromAmounts(r, f, swaps) { const now = Date.now();
+function versionFromAmounts(r, f, swaps, extras = [], made = r.servings) { const now = Date.now();
   const items = r.items.map((it, j) => { const sw = (swaps || {})[j] || 0, u = itemUsed(it, sw), x = it.role === "core" ? (f[j] ?? 1) : 1; if (x === 0) return null;
     const o = { ing: u.ing, g: u.g * x, amt: x === 1 ? u.amt : scaleAmt(u.amt, x), role: it.role, og: it.og ?? u.g, oamt: it.oamt ?? u.amt }; if (it.alts && sw === 0) o.alts = it.alts; return o; }).filter(Boolean);
+  for (const x of extras) { const g = x.g * r.servings / (made || r.servings), have = items.find(o => o.ing === x.ing && o.role === "core");
+    if (have) { have.g += g; have.amt = `${r0(have.g)} g`; } else items.push({ ing: x.ing, g, amt: Math.abs(g - x.g) < .5 ? x.amt : `${r0(g)} g`, role: "core", og: g, oamt: x.amt }); }
   if (r.mine) { Object.assign(S.versions[r.id], { items, updated: now }); refreshVersions(); return r.id; }
   const b = baseOf(r), taken = new Set(Object.values(S.versions).map(x => x.name)); let name = `My ${b.title}`, k = 2; while (taken.has(name)) name = `My ${b.title} (${k++})`;
   const id = newVid(); S.versions[id] = { id, base: b.id, name, level: "classic", focus: [], note: "Amounts from cooking it", servings: r.servings, time: r.time, items, steps: [...r.steps], stepKinds: [...r.stepKinds], created: now, updated: now };
@@ -1401,6 +1721,8 @@ function vKitchen() {
   const stops = Object.entries(groups).filter(([s]) => s !== "Any store"), live = l => l.filter(x => !x.got).length;
   let h = `<div class="stack-lg"><div><p class="eyebrow">Kitchen</p><h1>What you have and need</h1></div>
   <div class="row" role="group" aria-label="Plan range"><button class="chip" data-act="horizon" data-v="week" aria-pressed="${S.horizon !== "next7"}">Rest of this week</button><button class="chip" data-act="horizon" data-v="next7" aria-pressed="${S.horizon === "next7"}">Next 7 days</button><button data-act="suggest">Suggest a recipe</button></div>
+  <div class="row"><button class="${sweepDue() ? "primary" : ""}" data-act="sweep">Kitchen sweep${sweepDue() ? " (due)" : ""}</button><button data-act="grab">Grabbed something</button></div>
+  ${useSoonCard()}${wasteNote()}
   <section class="card stack"><div class="spread"><h2>Shopping list</h2><button class="ghost small" data-act="copylist">Copy list</button></div>`;
   if (!buy.length && !Object.keys(gotIt).length) h += `<p class="muted">Nothing to buy for the meals you've planned. Plan meals in Plan or Recipes, and anything missing shows up here.</p>`;
   else { h += `<p class="small"><b>Your stops:</b> ${[...stops.map(([s, l]) => `${esc(s)} (${live(l)})`), groups["Any store"] ? `Any store (${live(groups["Any store"])})` : ""].filter(Boolean).join(" · ")}${Object.keys(gotIt).length ? ` · <span style="color:var(--on-target)">${Object.keys(gotIt).length} checked off</span>` : ""}</p>`;
@@ -1411,15 +1733,15 @@ function vKitchen() {
         h += `<div class="irow"><label class="check name"><input type="checkbox" data-act="bought" data-key="${esc(b.key)}" data-store="${esc(store)}"><span><span>${esc(it.name)}</span><br><span class="hint">${b.short != null ? `${r1(b.short)} more ${esc(it.qtyUnit)} · ` : b.g ? esc(amountText(b.key, b.g)) + " · " : ""}${esc(b.why)}${from[b.key] ? ` · for ${esc([...from[b.key]].slice(0, 2).join(", "))}` : ""}</span></span></label>
           <button class="chip" data-act="stores" data-key="${esc(b.key)}">${(s.stores || []).length ? "Stores" : "Tag store"}</button></div>`; } } }
   h += `<button class="ghost small" data-act="additem">+ Add an item</button></section>`;
-  if (confirm.length) { h += `<section class="card stack"><div class="spread"><h2>Still have these?</h2><button class="chip" data-act="confirmall">Yes, all of them</button></div><p class="small muted">Your plan uses these and your kitchen list says you have them. Tap “I'm out” for anything you've run out of; it moves to the shopping list.</p>`;
-    for (const c of confirm) { const it = item(c.key); h += `<div class="irow"><span class="name">${esc(it.name)}<br><span class="hint">${esc(amountText(c.key, c.g))}</span></span><span class="row"><button class="chip" data-act="confirm" data-key="${esc(c.key)}">Yes</button><button class="chip danger" data-act="setst" data-key="${esc(c.key)}" data-v="out">I'm out</button></span></div>`; }
+  if (confirm.length) { h += `<section class="card stack"><div class="spread"><h2>Check before you shop</h2><button class="chip" data-act="confirmall">Yes, all of them</button></div><p class="small muted">Your plan uses these, but your kitchen list isn't sure you still have them. Tap “I'm out” for anything you've run out of; it moves to the shopping list.</p>`;
+    for (const c of confirm) { const it = item(c.key); h += `<div class="irow"><span class="name">${esc(it.name)} ${confTag(c.key)}<br><span class="hint">${esc([amountText(c.key, c.g), itemHint(c.key)].filter(Boolean).join(" · "))}</span></span><span class="row"><button class="chip" data-act="confirm" data-key="${esc(c.key)}">Yes</button><button class="chip danger" data-act="setst" data-key="${esc(c.key)}" data-v="out">I'm out</button></span></div>`; }
     h += `</section>`; }
   const places = ["Fridge", "Freezer", "Pantry", "Spices"]; const q = kitchenQ.trim().toLowerCase();
   const items = allItems().filter(it => it.place === kitchenPlace && (!q || it.name.toLowerCase().includes(q))).sort((a, z) => a.name.localeCompare(z.name));
-  h += `<section class="card stack"><h2>Your kitchen</h2><p class="small muted">Mark what you have. Add a count for things you track closely, like eggs or meat. Eating a planned meal uses up what it needs.</p>
+  h += `<section class="card stack"><h2>Your kitchen</h2><p class="small muted">Mark what you have. Add a count for things you track closely, like eggs or meat. Tap a name for its shelf life and details. <b>est.</b> = worked out from what you logged; <b>Check</b> = due for a look.</p>
     <div class="row" role="group" aria-label="Shelf">${places.map(p => `<button class="chip" data-act="place" data-v="${p}" aria-pressed="${kitchenPlace === p}">${p} <span class="muted small">${allItems().filter(i => i.place === p && kst(i.key).st === "have").length}</span></button>`).join("")}</div>
     <input type="search" id="kq" placeholder="Find an item" value="${esc(kitchenQ)}" data-act="kq" aria-label="Find an item">
-    <div>${items.map(it => { const s = kst(it.key); return `<div class="irow"><span class="name">${esc(it.name)}${it.qtyUnit && s.st === "have" ? `<br><label class="hint">Count (${esc(it.qtyUnit)}) <input type="number" min="0" step="0.5" style="width:84px;padding:4px 6px" value="${s.qty ?? ""}" data-act="qty" data-key="${esc(it.key)}" aria-label="How many ${esc(it.qtyUnit)} of ${esc(it.name)}"></label>` : ""}</span>
+    <div>${items.map(it => { const s = kst(it.key), hint = itemHint(it.key); return `<div class="irow"><span class="name"><button class="linkbtn" data-act="itemsheet" data-key="${esc(it.key)}">${esc(it.name)}</button> ${confTag(it.key)}${hint ? `<br><span class="hint">${esc(hint)}</span>` : ""}${it.key.startsWith("lo:") && s.st === "have" ? `<br><button class="chip" data-act="eatlo" data-key="${esc(it.key)}">Plan it</button>` : ""}${it.qtyUnit && s.st === "have" ? `<br><label class="hint">Count (${esc(it.qtyUnit)}) <input type="number" min="0" step="0.5" style="width:84px;padding:4px 6px" value="${s.qty ?? ""}" data-act="qty" data-key="${esc(it.key)}" aria-label="How many ${esc(it.qtyUnit)} of ${esc(it.name)}"></label>` : ""}</span>
       <span class="segbar" role="group" aria-label="${esc(it.name)}"><button data-act="setst" data-key="${esc(it.key)}" data-v="have" aria-pressed="${s.st === "have"}">Have</button><button class="low" data-act="setst" data-key="${esc(it.key)}" data-v="low" aria-pressed="${s.st === "low"}">Low</button><button class="out" data-act="setst" data-key="${esc(it.key)}" data-v="out" aria-pressed="${s.st === "out"}">Out</button></span></div>`; }).join("") || `<p class="muted small">No items here yet.</p>`}</div>
     <button class="ghost small" data-act="additem">+ Add an item to your kitchen</button></section></div>`;
   return h;
@@ -1511,7 +1833,7 @@ function vProfile() {
     <p class="hint">Leave a box empty to use the recommended number shown in it.</p>
     <div class="row"><button class="primary save" type="submit" id="save-targets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Save targets</span></button><button class="ghost" type="button" data-act="cleartyped">Use all recommended</button><a class="btn" href="#today" data-act="seedash" id="seedash" hidden>See it on your dashboard →</a></div></form>
     <div id="pvwrap">${heroHTML("pv", T, dayTotals(todayKey()), { preview: true, eyebrow: "Live preview", label: "Today’s plan with these targets", aria: "Preview of the dash with these targets" })}</div></section>
-  <section class="card stack"><h2>Preferences</h2><label class="toggle-row"><span>Show daily tips</span><input type="checkbox" data-act="tips" ${S.profile.tips ? "checked" : ""}></label>
+  <section class="card stack"><h2>Preferences</h2><label class="toggle-row"><span>Kitchen sweep day<br><span class="hint">A one-minute check of your kitchen list, once a week</span></span><select data-act="sweepday" style="width:auto">${DOW.map((d, i) => `<option value="${i}" ${sweepDay() === i ? "selected" : ""}>${d}</option>`).join("")}</select></label><label class="toggle-row"><span>Daily kitchen check<br><span class="hint">Up to 3 quick questions on Today</span></span><input type="checkbox" data-act="microon" ${S.microOn !== false ? "checked" : ""}></label><label class="toggle-row"><span>Show daily tips</span><input type="checkbox" data-act="tips" ${S.profile.tips ? "checked" : ""}></label>
     <label class="toggle-row"><span>Theme</span><select data-act="theme" style="width:auto">${[["dark", "Dark"], ["light", "Light"], ["auto", "Match this device"]].map(([v, l]) => `<option value="${v}" ${(S.theme || "dark") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></section>
   ${accountCard()}
   <section class="card stack"><h2>Your data</h2>
@@ -1538,14 +1860,14 @@ function applyTheme() { const t = S.theme || "dark"; if (document.documentElemen
 
 /* ================= Sheets ================= */
 function openSheet(html) { overlay.innerHTML = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`; const f = overlay.querySelector(".sheet button, .sheet input, .sheet select"); f && f.focus(); }
-function closeSheet() { stopScan(); const had = overlay.innerHTML; overlay.innerHTML = ""; releaseWake(); if (had && view === "kitchen") render(); }
+function closeSheet() { if (ww && !ww.saved && ww.fromTick) wwDefault(); ww = null; sweep = null; stopScan(); const had = overlay.innerHTML; overlay.innerHTML = ""; releaseWake(); if (had && view === "kitchen") render(); }
 let addState = null;
-function addSheet(rid) {
+function addSheet(rid, leftover) {
   const r = RBY[rid], base = pickTarget ? pickTarget.day : (currentDay >= todayKey() ? currentDay : todayKey());
   const days = Array.from({ length: 7 }, (_, i) => addDays(base, i)); const slots = slotsFor();
-  if (!addState || addState.rid !== rid) addState = { rid, days: new Set([base]), slot: pickTarget?.slot || (slots.find(s => s.cat === SLOT_CAT[r.category] && !(peekDay(base).slots[s.id] || []).length) || slots.find(s => s.cat === SLOT_CAT[r.category]) || slots[0]).id, portion: 1, base };
+  if (!addState || addState.rid !== rid || addState.leftover !== leftover) addState = { leftover, rid, days: new Set([base]), slot: pickTarget?.slot || (slots.find(s => s.cat === SLOT_CAT[r.category] && !(peekDay(base).slots[s.id] || []).length) || slots.find(s => s.cat === SLOT_CAT[r.category]) || slots[0]).id, portion: 1, base };
   const hits = recipeHits(r);
-  openSheet(`<div class="spread"><h2>Add ${esc(r.title)}</h2><button class="ghost" data-act="close">Close</button></div>
+  openSheet(`<div class="spread"><h2>Add ${addState.leftover ? "leftover " : ""}${esc(r.title)}</h2><button class="ghost" data-act="close">Close</button></div>
     ${hits.hit.length ? `<div class="allergy-banner"><span class="allergy">Contains ${esc(hits.hit.join(", "))}</span></div>` : ""}
     <div class="stack"><p class="eyebrow">Days</p><div class="row">${days.map(k => `<button class="chip" data-act="aday" data-k="${k}" aria-pressed="${addState.days.has(k)}">${esc(fmtDow(k))} ${dateOf(k).getDate()}</button>`).join("")}</div></div>
     <div class="stack"><p class="eyebrow">Meal</p><div class="row">${slots.map(s => `<button class="chip" data-act="aslot" data-v="${s.id}" aria-pressed="${addState.slot === s.id}">${esc(s.name)}</button>`).join("")}</div></div>
@@ -1570,9 +1892,9 @@ function storeSheet(key) {
     <form class="row" data-form="newstore"><input id="new-store" placeholder="Add another store" style="flex:1"><button type="submit">Add store</button></form>`);
 }
 function suggestSheet() {
-  const ranked = RECIPES.filter(r => !blocked(r) && !dislikes(r)).map(r => ({ r, miss: missingOf(r), s: tasteScore(r, tasteProfile()) })).sort((a, b) => a.miss.length - b.miss.length || b.s - a.s);
+  const ranked = RECIPES.filter(r => !blocked(r) && !dislikes(r)).map(r => ({ r, miss: missingOf(r), us: useSoonOf(r), s: tasteScore(r, tasteProfile()) })).sort((a, b) => a.miss.length - b.miss.length || b.us.length - a.us.length || b.s - a.s);
   const ready = ranked.filter(x => !x.miss.length), close = ranked.filter(x => x.miss.length && x.miss.length <= 2);
-  const row = x => `<div class="irow"><span class="name"><a href="#recipe-${x.r.id}" data-act="close">${esc(x.r.title)}</a><br><span class="hint">${x.miss.length ? "Missing: " + esc(x.miss.map(k => item(k).name).join(", ")) : "You have everything"}</span></span><span class="row">${x.miss.length ? `<button class="chip" data-act="addmissing" data-rid="${x.r.id}">Add missing to list</button>` : ""}<button class="chip" data-act="add" data-rid="${x.r.id}">+ Plan</button></span></div>`;
+  const row = x => `<div class="irow"><span class="name"><a href="#recipe-${x.r.id}" data-act="close">${esc(x.r.title)}</a><br><span class="hint">${x.miss.length ? "Missing: " + esc(x.miss.map(k => item(k).name).join(", ")) : "You have everything"}${x.us.length ? ` · <span style="color:var(--ember-ink)">uses your ${esc(x.us.map(k => shortName(k).toLowerCase()).join(", "))} soon</span>` : ""}</span></span><span class="row">${x.miss.length ? `<button class="chip" data-act="addmissing" data-rid="${x.r.id}">Add missing to list</button>` : ""}<button class="chip" data-act="add" data-rid="${x.r.id}">+ Plan</button></span></div>`;
   openSheet(`<div class="spread"><h2>Suggested from your kitchen</h2><button class="ghost" data-act="close">Close</button></div>
     <p class="small muted">Based on what you've marked Have or Low, ranked by your taste. Spices don't count.</p>
     <h3>Ready now</h3>${ready.length ? ready.map(row).join("") : `<p class="small muted">Nothing is fully stocked yet. Mark what you have in Your kitchen.</p>`}
@@ -1613,7 +1935,7 @@ function portionSheet(f) {
       <p class="label">Your day after logging</p>${(() => { const tot = dayTotals(currentDay), after = zero(); addInto(after, tot.eaten); addInto(after, n); return barsHTML("fpb", targets(), { eaten: tot.eaten, planned: after }); })()}<p class="hint">Striped = what this adds.</p>`; };
   openSheet(`<div class="spread"><h2>${esc(f.name)}</h2><button class="ghost" data-act="close">Close</button></div><p class="small muted">${esc(f.src === "OFF" ? "Open Food Facts" + (f.brand ? " · " + f.brand : "") : "USDA FoodData Central")} ${spBtn("food", "Estimate")}</p>
     <div class="grid2"><label class="field">How much<input id="fp-amt" type="number" min="0" step="0.25" value="1" data-act="fpamt" inputmode="decimal"></label><label class="field">Unit<select id="fp-unit" data-act="fpunit">${f.units.map((u, i) => `<option value="${i}">${esc(u[0])} (${r0(u[1])} g)</option>`).join("")}<option value="-1">grams</option><option value="-2">ounces</option></select></label></div>
-    <div id="fp-preview"></div><div class="row"><button class="primary" data-act="logfood">Log it</button><label class="check small"><input type="checkbox" id="fp-fav"> Save as favorite</label></div>`);
+    <div id="fp-preview"></div>${(() => { const km = kitchenMatch(f); return km ? `<label class="check small"><input type="checkbox" id="fp-take" data-key="${esc(km)}" checked> Take it from your kitchen (${esc(item(km).name)})</label>` : ""; })()}<div class="row"><button class="primary" data-act="logfood">Log it</button><label class="check small"><input type="checkbox" id="fp-fav"> Save as favorite</label></div>`);
   if (!f.units.length) { document.getElementById("fp-unit").value = "-1"; document.getElementById("fp-amt").value = 100; foodPick.amt = 100; }
   foodPick.draw = draw; draw();
 }
@@ -1665,7 +1987,38 @@ const entryAt = (k, slot, i) => day(k).slots[slot][Number(i)];
 document.addEventListener("click", async ev => {
   const el = ev.target.closest("[data-act]"); if (!el) return; const a = el.dataset.act;
   if (a === "close") { if (ev.target === el || el.tagName !== "DIV") { if (el.tagName === "A") { closeSheet(); return; } closeSheet(); } return; }
-  if (["fasting", "eaten", "boost", "dboost", "tips", "stag", "susual", "daypick", "qty"].includes(a)) return;
+  if (["fasting", "eaten", "boost", "dboost", "tips", "stag", "susual", "daypick", "qty", "microon", "wwleft", "sweepday"].includes(a)) return;
+  if (a === "ww") { wwOpen({ k: el.dataset.k, slot: el.dataset.slot, i: Number(el.dataset.i) }); return; }
+  if (ww && a.startsWith("ww")) { const j = Number(el.dataset.j);
+    if (a === "wwstep") { const cur = ww.f[j] ?? 1; ww.f[j] = Math.max(.25, Math.min(3, Math.round((cur + Number(el.dataset.d) * .25) * 4) / 4)); wwSheet(); return; }
+    if (a === "wwout") { ww.f[j] = (ww.f[j] ?? 1) === 0 ? 1 : 0; wwSheet(); return; }
+    if (a === "wwmade") { const ix = PORTIONS.indexOf(ww.made) + Number(el.dataset.d); if (ix >= 0 && ix < PORTIONS.length) { ww.made = PORTIONS[ix]; if (ww.ate > ww.made) ww.ate = ww.made; } wwSheet(); return; }
+    if (a === "wwate") { const ix = PORTIONS.indexOf(ww.ate) + Number(el.dataset.d); if (ix >= 0 && ix < PORTIONS.length) { ww.ate = PORTIONS[ix]; if (ww.made < ww.ate) ww.made = ww.ate; } wwSheet(); return; }
+    if (a === "wwlast") { const L = lastChangesFor(ww.rid, ww.ref); if (L) { ww.f = { ...(L.e.amounts || {}) }; const sc = ww.made / (L.e.made || L.e.portion || 1); ww.extras = (L.e.extras || []).map(x => ({ ...x, g: x.g * sc, amt: sc === 1 ? x.amt : `${r0(x.g * sc)} g` })); } wwSheet(); return; }
+    if (a === "wwadd") { ingSheet("", "ww"); return; }
+    if (a === "wwback") { wwSheet(); return; }
+    if (a === "wwpick") { const key = ingKeyOf(ingPick.f); ww.extras.push({ ing: key, g: Number(el.dataset.g), amt: el.dataset.l }); wwSheet(); return; }
+    if (a === "wwxdel") { ww.extras.splice(Number(el.dataset.i), 1); wwSheet(); return; }
+    if (a === "wwskip") { const k = el.dataset.key; if (ww.skip[k]) delete ww.skip[k]; else ww.skip[k] = true; wwSheet(); return; }
+    if (a === "wwgone") { const k = el.dataset.key; if (ww.gone[k]) delete ww.gone[k]; else ww.gone[k] = true; wwSheet(); return; }
+    if (a === "wwask") { ww.ask = el.dataset.v === "1"; wwSheet(); return; }
+    if (a === "wwsave") { wwSave(el.dataset.v); return; } }
+  if (a === "madethis") { madeThis(el.dataset.rid); return; }
+  if (a === "sweep") { sweepStart(); return; }
+  if (a === "sweepstop") { if (sweep && sweep.n >= 5) S.sweepLast = todayKey(); sweep = null; save(); closeSheet(); render(); toast("Your answers are saved."); return; }
+  if (a === "sw") { if (sweep) sweepAnswer(el.dataset.v); return; }
+  if (a === "micro") { const key = el.dataset.key, v = el.dataset.v; microAnswer(key, v, v === "have" && item(key).qtyUnit ? estQty(key) : null); return; }
+  if (a === "microfew") { microFew = el.dataset.key; render(); setTimeout(() => document.getElementById("mc-qty")?.focus(), 30); return; }
+  if (a === "microskip") { microAnswer(el.dataset.key, null); return; }
+  if (a === "stillgood") { const key = el.dataset.key, s = { ...kst(key) }, left = daysLeft(key) ?? 0; s.extra = (s.extra || 0) + (3 - left); s.conf = todayKey(); S.kitchen[key] = s; save(); render(); toast("Good for about 3 more days"); return; }
+  if (a === "usedup") { const key = el.dataset.key; confirmItem(key, "out"); if (key.startsWith("lo:")) dropLeftover(key); save(); render(); return; }
+  if (a === "tossed") { tossItem(el.dataset.key); save(); render(); toast("Noted. Tossed items show in a monthly note."); return; }
+  if (a === "eatlo") { const key = el.dataset.key, lo = S.custom[key]?.lo; if (!lo) return; addState = null; addSheet(lo.rid, key); return; }
+  if (a === "itemsheet") { itemSheet(el.dataset.key); return; }
+  if (a === "move") { const key = el.dataset.key, it = item(key), s = { ...kst(key) }; s.place = it.place === "Fridge" ? "Freezer" : "Fridge"; if (["have", "low"].includes(s.st)) { s.bought = todayKey(); s.extra = 0; } S.kitchen[key] = s; save(); render(); itemSheet(key); toast(`Moved to the ${s.place.toLowerCase()}. Its shelf-life clock restarted.`); return; }
+  if (a === "grab") { grabSheet(); return; }
+  if (a === "grabpick") { grabAmountSheet(el.dataset.key); return; }
+  if (a === "grabdo") { grabDo(); return; }
   if (a === "sp") { const [t, w, u] = SP[el.dataset.key]; openSheet(`<p class="eyebrow">${el.textContent.trim()}</p><h2>${esc(t)}</h2><p>${esc(w)}</p><p>${esc(u)}</p><div><button class="primary" data-act="close">Got it</button></div>`); return; }
   if (a === "day") { const n = Number(el.dataset.n); currentDay = n === 0 ? todayKey() : addDays(currentDay, n); editing = {}; render(); return; }
   if (a === "tmode") { todayMode = el.dataset.v; if (todayMode === "day") gaugeMotion = "sweep"; render(); return; }
@@ -1673,15 +2026,16 @@ document.addEventListener("click", async ev => {
   if (a === "findfor") { pickTarget = { day: el.dataset.day, slot: el.dataset.slot }; return; }
   if (a === "clearpick") { pickTarget = null; render(); return; }
   if (a === "edit") { editing[el.dataset.id] = !editing[el.dataset.id]; render(); return; }
-  if (a === "del") { const k = el.dataset.day; const e = day(k).slots[el.dataset.slot][Number(el.dataset.i)]; if (e?.consumed) consume(e, -1); day(k).slots[el.dataset.slot].splice(Number(el.dataset.i), 1); editing = {}; save(); render(); return; }
+  if (a === "del") { const k = el.dataset.day; const e = day(k).slots[el.dataset.slot][Number(el.dataset.i)]; if (e?.took) untake(e); else if (e?.consumed) consume(e, -1); if (e?.lo && S.kitchen[e.lo] && !plannedLeftover(e.lo)) dropLeftover(e.lo); day(k).slots[el.dataset.slot].splice(Number(el.dataset.i), 1); editing = {}; save(); render(); return; }
   if (a === "portion") { const e = entryAt(currentDay, el.dataset.slot, el.dataset.i); const ix = PORTIONS.indexOf(e.portion || 1) + Number(el.dataset.d); if (ix >= 0 && ix < PORTIONS.length) e.portion = PORTIONS[ix]; save(); render(); return; }
   if (a === "apply") { const e = entryAt(currentDay, el.dataset.slot, el.dataset.i), c = JSON.parse(el.dataset.c); e.portion = c.portion; e.boosts = c.boosts; save(); render(); toast("Applied"); return; }
-  if (a === "qdel") { day(currentDay).quick.splice(Number(el.dataset.i), 1); save(); render(); return; }
+  if (a === "qdel") { const q = day(currentDay).quick[Number(el.dataset.i)]; if (q?.take) applyTake(q.take, -1, q.takeN); day(currentDay).quick.splice(Number(el.dataset.i), 1); save(); render(); return; }
   if (a === "foodsearch") { foodSheet(); return; }
   if (a === "offsearch") { const q = document.getElementById("fq")?.value || ""; if (q.trim().length < 2) { toast("Type a food name first"); return; } offSearch(q.trim()); return; }
   if (a === "pickfood") { portionSheet(window._foodRes[Number(el.dataset.i)]); return; }
   if (a === "logfood") { const f = foodPick.f, n = foodPick.n; const unitTxt = foodPick.unit >= 0 ? `${foodPick.amt} × ${f.units[foodPick.unit][0]}` : foodPick.unit === -2 ? `${foodPick.amt} oz` : `${r0(foodPick.amt)} g`;
-    day(currentDay).quick.push({ name: `${f.name} (${unitTxt})`, ...n, src: f.src });
+    const tk = document.getElementById("fp-take"), take = tk && tk.checked ? { [tk.dataset.key]: foodPick.g } : null, takeN = take ? applyTake(take) : null;
+    day(currentDay).quick.push({ name: `${f.name} (${unitTxt})`, ...n, src: f.src, ...(take ? { take, takeN } : {}) });
     const rec = { ...f }; S.foodsRecent = [rec, ...S.foodsRecent.filter(x => x.name !== f.name)].slice(0, 12); if (document.getElementById("fp-fav")?.checked && !S.foodsFav.some(x => x.name === f.name)) S.foodsFav.push(rec);
     save(); closeSheet(); render(); toast("Logged"); return; }
   if (a === "relog") { const quick = [...S.foodsFav, ...S.foodsRecent.filter(r => !S.foodsFav.some(f => f.name === r.name))]; portionSheet(quick[Number(el.dataset.i)]); return; }
@@ -1699,7 +2053,7 @@ document.addEventListener("click", async ev => {
   if (a === "amtver") { const { rid, ref, f } = amtState, r = RBY[rid], e = ref ? entryAt(ref.k, ref.slot, ref.i) : null; logAmounts(r, f, e && e.swaps, e ? (e.portion || 1) / r.servings : 1);
     const vid = versionFromAmounts(r, f, e && e.swaps); if (e) { if (e.consumed) consume(e, -1); e.rid = vid; delete e.amounts; e.swaps = {}; if (e.consumed) consume(e, 1); }
     amtState = null; save(); closeSheet(); render(); toast(r.mine ? "Your version is updated" : `Saved as your version: ${RBY[vid].title}`, { label: "View", fn: () => { location.hash = "#recipe-" + vid; } }); return; }
-  if (a === "cookdone") { const rid = el.dataset.rid; overlay.innerHTML = ""; releaseWake();
+  if (a === "cookdone") { const rid = el.dataset.rid; overlay.innerHTML = ""; releaseWake(); madeThis(rid); return;
     openSheet(`<div class="spread"><h2>Nice work.</h2><button class="ghost" data-act="close">Close</button></div><p>Did you use different amounts than the recipe lists? Log them and the macros follow.</p><div class="row"><button class="primary" data-act="amounts" data-rid="${rid}">Log amounts I used</button><button data-act="close">No changes</button></div>`); return; }
   if (view === "edit" && editDraft) { const d = editDraft, j = Number(el.dataset.j);
     if (a === "elevel") { d.level = el.dataset.v; render(); return; }
@@ -1719,7 +2073,8 @@ document.addEventListener("click", async ev => {
   if (a === "ingpick") { ingAmountSheet(window._ingRes[Number(el.dataset.i)]); return; }
   if (a === "ingadd") { const f = ingPick.f, q = Number(document.getElementById("ia-q").value) || 0, u = Number(document.getElementById("ia-u").value); if (!(q > 0)) { toast("Enter an amount"); return; }
     const g = u === -1 ? q : u === -2 ? q * 28.35 : q * f.units[u][1], amt = u === -1 ? `${r0(q)} g` : u === -2 ? `${q} oz` : `${q} × ${f.units[u][0]}`;
-    let key = f.key; if (!key) { key = "x:" + f.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40); S.xing[key] = { name: f.name, per100: f.per100, each: f.units[0] ? [f.units[0][0], f.units[0][1]] : null, aisle: "Pantry" }; registerXing(); }
+    const key = ingKeyOf(f);
+    if (ingPick.ww && ww) { ww.extras.push({ ing: key, g, amt }); wwSheet(); return; }
     editDraft.items.push({ ing: key, g, amt, role: document.getElementById("ia-boost").checked ? "boost" : "core", og: g, oamt: amt }); closeSheet(); render(); toast(`${f.name} added`); return; }
   if (a === "mineonly") { recipeFilter.mine = !recipeFilter.mine; render(); return; }
   if (a === "save") { const id = el.dataset.rid; S.saved = S.saved.includes(id) ? S.saved.filter(x => x !== id) : [...S.saved, id]; save(); render(); return; }
@@ -1727,7 +2082,7 @@ document.addEventListener("click", async ev => {
   if (a === "aday") { const k = el.dataset.k; addState.days.has(k) ? addState.days.delete(k) : addState.days.add(k); addSheet(addState.rid); return; }
   if (a === "aslot") { addState.slot = el.dataset.v; addSheet(addState.rid); return; }
   if (a === "aport") { const ix = PORTIONS.indexOf(addState.portion) + Number(el.dataset.d); if (ix >= 0 && ix < PORTIONS.length) addState.portion = PORTIONS[ix]; addSheet(addState.rid); return; }
-  if (a === "adddo") { const r = RBY[addState.rid], slotName = slotsFor().find(s => s.id === addState.slot)?.name; for (const k of [...addState.days].sort()) (day(k).slots[addState.slot] ||= []).push({ rid: r.id, portion: addState.portion, boosts: [], swaps: {}, eaten: false });
+  if (a === "adddo") { const r = RBY[addState.rid], slotName = slotsFor().find(s => s.id === addState.slot)?.name; for (const k of [...addState.days].sort()) (day(k).slots[addState.slot] ||= []).push(addState.leftover ? leftoverEntry(addState.leftover, addState.portion) : { rid: r.id, portion: addState.portion, boosts: [], swaps: {}, eaten: false });
     const n = addState.days.size; save(); closeSheet(); const back = pickTarget; pickTarget = null; addState = null; toast(`Added to ${n} day${n > 1 ? "s" : ""} · ${slotName}`); if (back) { currentDay = back.day; location.hash = "#today"; } else render(); return; }
   if (a === "dportion") { const st = detailState[param]; const ix = PORTIONS.indexOf(st.portion) + Number(el.dataset.d); if (ix >= 0 && ix < PORTIONS.length) st.portion = PORTIONS[ix]; render(); return; }
   if (a === "adjdel") { S.adjust[el.dataset.rid].splice(Number(el.dataset.i), 1); save(); render(); return; }
@@ -1765,12 +2120,14 @@ document.addEventListener("click", async ev => {
   if (a === "addmissing") { missingOf(RBY[el.dataset.rid]).forEach(k => S.manual[k] = true); save(); closeSheet(); render(); toast("Added to your shopping list"); return; }
   if (a === "bought") { const key = el.dataset.key, s = kst(key), b = shopping().buy.find(x => x.key === key);
     gotIt[key] = { store: el.dataset.store || "Any store", prev: S.kitchen[key] ? JSON.parse(JSON.stringify(S.kitchen[key])) : null, manual: S.manual[key], confirmed: S.confirmed[key] };
-    setStatus(key, "have"); if (item(key).qtyUnit && b) { const add = b.short != null ? b.short : (qtyNeeded(key, b.g) || 0); S.kitchen[key].qty = Math.ceil(((s.qty || 0) + add) * 10) / 10; }
+    const t = todayKey(), ns = { ...s, st: "have", bought: t, extra: 0, conf: t, est: false };
+    if (item(key).qtyUnit && b) { const add = b.short != null ? b.short : (qtyNeeded(key, b.g) || 0); ns.qty = Math.ceil(((estQty(key) ?? 0) + add) * 10) / 10; ns.add = r1((s.add || 0) + add); ns.rd = t; }
+    S.kitchen[key] = ns;
     delete S.manual[key]; S.confirmed[key] = weekStart(todayKey()); save(); render(); return; }
   if (a === "unbought") { const key = el.dataset.key, g = gotIt[key]; if (!g) return; if (g.prev) S.kitchen[key] = g.prev; else delete S.kitchen[key];
     if (g.manual) S.manual[key] = g.manual; if (g.confirmed) S.confirmed[key] = g.confirmed; else delete S.confirmed[key]; delete gotIt[key]; save(); render(); return; }
-  if (a === "confirm") { S.confirmed[el.dataset.key] = weekStart(todayKey()); save(); render(); return; }
-  if (a === "confirmall") { shopping().confirm.forEach(c => S.confirmed[c.key] = weekStart(todayKey())); save(); render(); return; }
+  if (a === "confirm") { const key = el.dataset.key; S.confirmed[key] = weekStart(todayKey()); if (kst(key).st) confirmItem(key, kst(key).st); save(); render(); return; }
+  if (a === "confirmall") { shopping().confirm.forEach(c => { S.confirmed[c.key] = weekStart(todayKey()); if (kst(c.key).st) confirmItem(c.key, kst(c.key).st); }); save(); render(); return; }
   if (a === "setst") { const key = el.dataset.key, v = el.dataset.v; if (kst(key).st === v && !el.dataset.stay) { const s = kst(key); delete s.st; S.kitchen[key] = s; } else setStatus(key, v); save(); if (el.dataset.stay) { toast(`${item(key).name} marked as Have`); return; } render(); return; }
   if (a === "place") { kitchenPlace = el.dataset.v; render(); return; }
   if (a === "stores") { storeSheet(el.dataset.key); return; }
@@ -1803,7 +2160,14 @@ document.addEventListener("change", ev => {
   if (!a) return;
   if (a === "fasting") { day(currentDay).fasting = el.checked; save(); render(); }
   else if (a === "daypick") { if (el.value) { currentDay = el.value; editing = {}; render(); } }
-  else if (a === "eaten") { const e = entryAt(currentDay, el.dataset.slot, el.dataset.i); e.eaten = el.checked; if (el.checked && !e.consumed) { consume(e, 1); e.consumed = true; } else if (!el.checked && e.consumed) { consume(e, -1); e.consumed = false; } save(); render(); if (el.checked) { rateState = null; rateSheet(e.rid); } }
+  else if (a === "eaten") { const ref = { k: currentDay, slot: el.dataset.slot, i: Number(el.dataset.i) }, e = entryAt(ref.k, ref.slot, ref.i); e.eaten = el.checked;
+    if (el.checked) { save(); render();
+      if (e.leftover) { takeFrom(e, trackedTake(entryUse(e))); save(); render(); rateState = null; rateSheet(e.rid); }
+      else wwOpen(ref, { fromTick: true, rate: true }); }
+    else { if (e.took) untake(e); else if (e.consumed) consume(e, -1); e.consumed = false; if (e.lo && S.kitchen[e.lo] && !plannedLeftover(e.lo)) dropLeftover(e.lo); delete e.lo; save(); render(); } }
+  else if (a === "wwleft") { if (ww) ww.keepLeft = el.checked; }
+  else if (a === "microon") { S.microOn = el.checked; save(); }
+  else if (a === "sweepday") { S.sweepDay = Number(el.value); save(); }
   else if (a === "boost") { const e = entryAt(currentDay, el.dataset.slot, el.dataset.i), j = Number(el.dataset.j); e.boosts = el.checked ? [...new Set([...(e.boosts || []), j])] : (e.boosts || []).filter(x => x !== j); save(); render(); }
   else if (a === "swap") { const e = entryAt(currentDay, el.dataset.slot, el.dataset.i); (e.swaps ||= {})[el.dataset.j] = Number(el.value); save(); render(); }
   else if (a === "dboost") { const st = detailState[param], j = Number(el.dataset.j); st.boosts = el.checked ? [...st.boosts, j] : st.boosts.filter(x => x !== j); render(); }
@@ -1811,7 +2175,7 @@ document.addEventListener("change", ev => {
   else if (a === "sort") { recipeFilter.sort = el.value; render(); }
   else if (a === "tips") { S.profile.tips = el.checked; save(); }
   else if (a === "theme") { S.theme = el.value; applyTheme(); save(); }
-  else if (a === "qty") { const s = kst(el.dataset.key); s.qty = el.value === "" ? null : Number(el.value); S.kitchen[el.dataset.key] = s; save(); }
+  else if (a === "qty") { const key = el.dataset.key; if (el.value === "") { const s = { ...kst(key) }; s.qty = null; S.kitchen[key] = s; } else confirmItem(key, kst(key).st || "have", Math.max(0, Number(el.value))); save(); }
   else if (a === "stag") { const key = el.dataset.key, s = kst(key); s.stores = el.checked ? [...new Set([...(s.stores || []), el.dataset.v])] : (s.stores || []).filter(x => x !== el.dataset.v); if (!s.stores.includes(s.usual)) s.usual = null; S.kitchen[key] = s; save(); render(); }
   else if (a === "susual") { const key = el.dataset.key, s = kst(key); s.usual = el.dataset.v; s.stores = [...new Set([...(s.stores || []), el.dataset.v])]; S.kitchen[key] = s; save(); render(); storeSheet(key); }
   else if (a === "fpunit") { foodPick.unit = Number(el.value); const amt = document.getElementById("fp-amt"); if (foodPick.unit === -1) amt.value = 100; else if (foodPick.unit === -2) amt.value = 3; else amt.value = 1; foodPick.amt = Number(amt.value); foodPick.draw(); }
@@ -1829,6 +2193,7 @@ document.addEventListener("input", ev => {
     else if (a === "eg") { const v = Number(el.value); if (v >= 0) { d.items[j].g = v; const w = document.getElementById("edit-nut"); if (w) w.innerHTML = editNutHTML(d); } } }
   else if (a === "fq") renderFoodResults(el.value);
   else if (a === "fpamt") { foodPick.amt = Number(el.value) || 0; foodPick.draw(); }
+  else if (a === "gq") renderGrab(el.value);
   else if (a === "aiq") { const q = el.value.toLowerCase(); overlay.querySelectorAll("#ai-list .irow").forEach(r => r.hidden = !r.dataset.t.includes(q)); }
 });
 document.addEventListener("submit", ev => {
@@ -1847,6 +2212,8 @@ document.addEventListener("submit", ev => {
   if (kind === "serverurl") { const u = (fd.url || "").trim(); if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u)) { authSay("That doesn't look like an Apps Script web app link. It starts with https://script.google.com/macros/s/ and ends in /exec.", true); return; } A.url = u; saveA(); authMsg = ""; refreshAccount(); toast("Server link saved"); }
   if (kind === "signin-email") { sendCode(fd.email || ""); }
   if (kind === "signin-code") { finishSignIn((fd.code || "").replace(/\D/g, "")); }
+  if (kind === "shelf") { const key = f.dataset.key, v = Number(document.getElementById("shelf-days").value), s = { ...kst(key) }; if (v > 0) s.shelf = v; else delete s.shelf; S.kitchen[key] = s; save(); render(); itemSheet(key); toast(v > 0 ? `Keeps for ${v} days from now on` : "Back to the default"); }
+  if (kind === "microfew") { const key = f.dataset.key, q = Number(document.getElementById("mc-qty").value); microAnswer(key, q > 0 ? "have" : "out", q > 0 ? q : 0); }
   if (kind === "barcode") { const code = document.getElementById("bc").value.replace(/\D/g, ""); if (code.length >= 8) lookupBarcode(code); else document.getElementById("bc-result").textContent = "Barcodes are usually 8 to 13 digits."; }
 });
 let photoTarget = null;
@@ -1856,7 +2223,7 @@ document.getElementById("backup-input").addEventListener("change", async ev => {
   try { const o = JSON.parse(await file.text()); if (!o || typeof o !== "object" || !o.days) throw 0; S = Object.assign(blank(), o); S.profile = Object.assign(blank().profile, o.profile || {}); S.photoIds = {}; A.photoStamp = {}; save(); render(); toast(signedIn() ? "Backup restored here and syncing to your account" : "Backup restored"); } catch (e) { toast("That file isn't a CulinaryHub backup."); } });
 document.addEventListener("keydown", ev => { if (ev.key === "Escape" && overlay.innerHTML) closeSheet(); });
 window.addEventListener("hashchange", () => { navCount++; route(); });
-window.CH = { sync: { now: () => syncNow(), get auth() { return A; }, recordsOf }, recommend, targets, entryNut, slotBudget, suggestFor, scaleAmt, recipeTime, shopping, assignStores, tasteScore, tasteProfile, tasteMatch, pruneOld, communityOf, fetchCommunity, forYou, recipeHits, get state() { return S; } };
+window.CH = { sync: { now: () => syncNow(), get auth() { return A; }, recordsOf }, recommend, targets, entryNut, slotBudget, suggestFor, scaleAmt, recipeTime, shopping, assignStores, confirmItem, estQty, confState, useSoon, daysLeft, checkQueue, applyTake, shelfOf, sweepDue, entryUse, tasteScore, tasteProfile, tasteMatch, pruneOld, communityOf, fetchCommunity, forYou, recipeHits, get state() { return S; } };
 (function tasteUpkeep() { let ch = pruneOld();
   for (const [rid, l] of Object.entries(S.ratings)) { const ate = eatenDates(rid).length > 0; for (const x of l) if (x.ate === undefined) { x.ate = ate; ch = true; } }
   if (ch) save(); })();
