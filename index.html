@@ -1,35 +1,23 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#15100D">
+<meta name="theme-color" content="#F7F3EE">
 <title>Culinary Hub</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Inter:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap">
 <style>
-/* Culinary Hub design system: tokens first (dark is home, light is welcome), then components.
+/* Culinary Hub design system: tokens first, then components. Light theme only.
    Every colour, type style, space and radius below comes from the design system's tokens. */
 :root {
-  --surface-0: #15100D; --surface-1: #1E1713; --surface-2: #2E2420; --dash-panel: #1E1713; --line: #3A2E27;
-  --ink: #F7EDE2; --ink-muted: #B9A89A; --ink-faint: #8C7868;
-  --ember: #FF7A2F; --ember-ink: #FF9A5C; --on-ember: #1A0F08;
-  --protein: #FF8F6B; --fat: #FFC94A; --carbs: #E8D8B0; --on-target: #7ED957; --over: #FF4A3D; --focus: #FFC94A;
-  color-scheme: dark;
+  --surface-0: #F7F3EE; --surface-1: #FFFFFF; --surface-2: #EFE6DC; --dash-panel: #2A1F19; --line: #E2D6C8;
+  --ink: #221812; --ink-muted: #6E5B4D; --ink-faint: #8A7566;
+  --ember: #D9561A; --ember-ink: #B4440F; --on-ember: #1A0F08;
+  --protein: #D9603F; --fat: #C99300; --carbs: #A8895A; --on-target: #2E8B2E; --over: #D12C1F; --focus: #B4440F;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: light) { :root[data-theme="auto"] {
-  --surface-0: #F7F3EE; --surface-1: #FFFFFF; --surface-2: #EFE6DC; --dash-panel: #2A1F19; --line: #E2D6C8;
-  --ink: #221812; --ink-muted: #6E5B4D; --ink-faint: #8A7566;
-  --ember: #D9561A; --ember-ink: #B4440F; --on-ember: #1A0F08;
-  --protein: #D9603F; --fat: #C99300; --carbs: #A8895A; --on-target: #2E8B2E; --over: #D12C1F; --focus: #B4440F;
-  color-scheme: light; } }
-:root[data-theme="light"] {
-  --surface-0: #F7F3EE; --surface-1: #FFFFFF; --surface-2: #EFE6DC; --dash-panel: #2A1F19; --line: #E2D6C8;
-  --ink: #221812; --ink-muted: #6E5B4D; --ink-faint: #8A7566;
-  --ember: #D9561A; --ember-ink: #B4440F; --on-ember: #1A0F08;
-  --protein: #D9603F; --fat: #C99300; --carbs: #A8895A; --on-target: #2E8B2E; --over: #D12C1F; --focus: #B4440F;
-  color-scheme: light; }
 :root {
   --font-serif: "Young Serif", Georgia, "Times New Roman", serif;
   --font-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -400,7 +388,7 @@ const DATA = {"ingredients":{"egg":{"name":"Eggs, large","aisle":"Dairy & Eggs",
 const KEY = "culinaryhub.v1";
 const STORES0 = ["Ralphs", "Albertsons", "Walmart", "Trader Joe's", "Costco"];
 const blank = () => ({ profile: { intake: null, typed: {}, tips: true }, days: {}, notes: {}, photos: {}, saved: [], ratings: {}, userTags: {},
-  kitchen: {}, custom: {}, manual: {}, confirmed: {}, stores: [...STORES0], foodsRecent: [], foodsFav: [], tipHidden: {}, horizon: "week", adjust: {}, photoIds: {}, theme: "dark", versions: {}, xing: {}, cover: {}, taste: { quiz: null, muted: {}, resetAt: 0 }, waste: [], sweepDay: 0, microOn: true, sweepLast: "", micro: null, alwaysAsked: {} });
+  kitchen: {}, custom: {}, manual: {}, confirmed: {}, stores: [...STORES0], foodsRecent: [], foodsFav: [], tipHidden: {}, horizon: "week", adjust: {}, photoIds: {}, theme: "light", versions: {}, xing: {}, cover: {}, taste: { quiz: null, muted: {}, resetAt: 0 }, waste: [], sweepDay: 0, microOn: true, sweepLast: "", micro: null, alwaysAsked: {} });
 let S = blank(), storageOK = true, tpStamp = 0, tpCache = null;
 try { const raw = localStorage.getItem(KEY); if (raw) { const o = JSON.parse(raw); S = Object.assign(blank(), o); S.profile = Object.assign(blank().profile, o.profile || {}); S.taste = Object.assign(blank().taste, o.taste || {}); } } catch (e) { storageOK = false; }
 function writeLocal() { tpStamp++; try { localStorage.setItem(KEY, JSON.stringify(S)); storageOK = true; } catch (e) { storageOK = false; toast("Couldn't save on this device. Storage may be full or blocked."); } }
@@ -1834,7 +1822,7 @@ function vProfile() {
     <div class="row"><button class="primary save" type="submit" id="save-targets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Save targets</span></button><button class="ghost" type="button" data-act="cleartyped">Use all recommended</button><a class="btn" href="#today" data-act="seedash" id="seedash" hidden>See it on your dashboard →</a></div></form>
     <div id="pvwrap">${heroHTML("pv", T, dayTotals(todayKey()), { preview: true, eyebrow: "Live preview", label: "Today’s plan with these targets", aria: "Preview of the dash with these targets" })}</div></section>
   <section class="card stack"><h2>Preferences</h2><label class="toggle-row"><span>Kitchen sweep day<br><span class="hint">A one-minute check of your kitchen list, once a week</span></span><select data-act="sweepday" style="width:auto">${DOW.map((d, i) => `<option value="${i}" ${sweepDay() === i ? "selected" : ""}>${d}</option>`).join("")}</select></label><label class="toggle-row"><span>Daily kitchen check<br><span class="hint">Up to 3 quick questions on Today</span></span><input type="checkbox" data-act="microon" ${S.microOn !== false ? "checked" : ""}></label><label class="toggle-row"><span>Show daily tips</span><input type="checkbox" data-act="tips" ${S.profile.tips ? "checked" : ""}></label>
-    <label class="toggle-row"><span>Theme</span><select data-act="theme" style="width:auto">${[["dark", "Dark"], ["light", "Light"], ["auto", "Match this device"]].map(([v, l]) => `<option value="${v}" ${(S.theme || "dark") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></section>
+</section>
   ${accountCard()}
   <section class="card stack"><h2>Your data</h2>
     ${signedIn() ? `<p class="small">Everything you enter (intake, targets, plans, notes, photos, kitchen list) is saved on this device and in your account, so it's the same on every device you sign in on. Changes made offline sync when you're back online.</p>
@@ -1856,7 +1844,7 @@ function vProfile() {
 
 function previewTargets() { const T = targets(); const out = { ...T }; for (const k of ["kcal", "p", "f", "c"]) { const v = Number(document.getElementById("t-" + k)?.value); if (v > 0) out[k] = v; } return out; }
 function updatePreview() { const w = document.getElementById("pvwrap"); if (w) w.innerHTML = heroHTML("pv", previewTargets(), dayTotals(todayKey()), { preview: true, eyebrow: "Live preview", label: "Today’s plan with these targets", aria: "Preview of the dash with these targets" }); }
-function applyTheme() { const t = S.theme || "dark"; if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t; }
+function applyTheme() { const t = "light"; if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t; }
 
 /* ================= Sheets ================= */
 function openSheet(html) { overlay.innerHTML = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`; const f = overlay.querySelector(".sheet button, .sheet input, .sheet select"); f && f.focus(); }
